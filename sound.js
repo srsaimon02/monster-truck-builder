@@ -41,6 +41,9 @@ window.makeSound = (ctx) => {
     thump: (k, soft, spring) => { const t = now(); note(soft ? 85 : 105, t, 0.2, 0.42 * k, "sine", 42); puff(t, soft ? 0.16 : 0.12, (soft ? 0.2 : 0.3) * k, soft ? 420 : 900, soft ? 160 : 260, "lowpass"); if (!soft) puff(t + 0.02, 0.18, 0.09 * k, 2200, 1100, "bandpass", 0.8); if (spring) for (const d of [0.06, 0.13]) puff(t + d, 0.05, 0.1 * k, 1700, 1100, "bandpass", 3); },
     knock: (k, soft) => { const t = now(); note(soft ? 90 : any(125, 165), t, 0.07, 0.16 * k, "sine", 60); puff(t, 0.05, 0.13 * k, soft ? 380 : any(700, 1300), soft ? 200 : 500, "bandpass", 1); },
     light: () => { const t = now(); puff(t, 0.22, 0.32, 500, 2200, "bandpass", 0.7, 0.03); note(75, t, 0.25, 0.3, "sine", 48); },
+    crash: () => { const t = now(); note(95, t, 0.22, 0.4, "sine", 45); puff(t, 0.18, 0.4, 1500, 420, "lowpass"); for (let i = 0; i < 9; i++) { const d = any(0.01, 0.34), f = any(300, 620); puff(t + d, 0.06, any(0.12, 0.3) * (1 - d * 1.6), f * 3, f * 2, "bandpass", 2.6); note(f, t + d, 0.06, any(0.04, 0.1), "triangle", f * 0.8); } }, // a crate in pieces: one knock and a lot of loose wood
+    thud: (k = 1) => { const t = now(); note(110, t, 0.16, 0.2 + 0.2 * k, "sine", 60); puff(t, 0.09, 0.2 + 0.15 * k, 900, 340, "lowpass"); note(260, t, 0.07, 0.08, "triangle", 210); },
+    creak: () => { const t = now(); let d = 0; for (let i = 0; i < 5; i++) { const f = any(420, 760); puff(t + d, 0.035, any(0.12, 0.26), f * 4, f * 2.5, "bandpass", 3); note(f, t + d, 0.045, any(0.05, 0.1), "triangle", f * 0.75); d += any(0.05, 0.15); } }, // old wood under load: a few uneven cracks
     empty: () => { const t = now(); for (const [d, v] of [[0, 0.12], [0.09, 0.08], [0.17, 0.05]]) puff(t + d, 0.06, v, 900, 400, "bandpass", 1); },
   };
 

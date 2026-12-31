@@ -1,7 +1,7 @@
 {
-const { BURN, PARTS, JOBS, LEVELS, MODES, LIFT, DT, ROW, START, slotX, ground, lid, muddy, icy, waterAt, windAt, roofAt, starter, cost, stats, problem, refuse, holds, strip, makeCar, step } = Hill;
+const { BURN, PARTS, JOBS, LEVELS, MODES, NEW, GIVE, PRESS, PLATE, weight, shaky, TYRE, LIFT, DT, ROW, START, slotX, ground, lid, muddy, icy, waterAt, windAt, roofAt, starter, cost, stats, problem, refuse, holds, strip, makeCar, step, bare, armAt } = Hill;
 const $ = (id) => document.getElementById(id), KEY = "build-levels-test-4";
-const TRAY = ["small", "big", "spike", "paddle", "spring", "light", "heavy", "rocket", "balloon", "float", "glider", "ballast"];
+const TRAY = ["small", "big", "spike", "paddle", "spring", "light", "heavy", "rocket", "balloon", "float", "ballast"];
 const view = $("view"); let g = view.getContext("2d");
 const clone = (b) => JSON.parse(JSON.stringify(b)), POS = Object.fromEntries(LEVELS.map((L, i) => [L.id, i]));
 /* play = the difficulty; book = a page for each difficulty: at = the level on show; builds, stars = per level, by its id; last = the truck driven last, which a new level starts with.
@@ -16,7 +16,9 @@ try {
   } else if (old && old.stars) ["mud", "gap", "wall", "tunnel", "ice", "rocks", "river", "wind"].forEach((id, i) => { if (old.stars[i]) { save.play = "hard"; save.book.hard.stars[id] = old.stars[i]; save.book.hard.builds[id] = old.builds[i]; } }); // from when there were eight maps
 } catch (e) { /* storage is blocked: play without it */ }
 if (!save.book[save.play]) save.play = MODES[0].id;
-for (const m of MODES) { const p = save.book[m.id]; if (!(p.at in POS)) p.at = LEVELS[0].id; for (const id in p.builds) if (cost(p.builds[id]) > m.money) delete p.builds[id]; if (p.last && cost(p.last) > m.money) p.last = null; }
+/* a saved truck may hold a part that is no longer in the game: it comes off */
+const clean = (b) => { b.deck = b.deck.map((k) => (PARTS[k] ? k : null)); b.wheels = b.wheels.map((w) => (w && PARTS[w.k] ? w : null)); return b; };
+for (const m of MODES) { const p = save.book[m.id]; if (!(p.at in POS)) p.at = LEVELS[0].id; if (p.last) clean(p.last); for (const id in p.builds) if (cost(clean(p.builds[id])) > m.money) delete p.builds[id]; if (p.last && cost(p.last) > m.money) p.last = null; }
 for (const k of ["at", "builds", "stars", "last"]) Object.defineProperty(save, k, { get: () => save.book[save.play][k], set: (v) => { save.book[save.play][k] = v; } }); // the page in use
 const kinds = Object.keys(LOOKS), itemOf = (kind, id) => LOOKS[kind].find((q) => q.id === id), beaten = () => LEVELS.filter((L) => MODES.some((m) => save.book[m.id].stars[L.id])).length, unlocked = (q) => q.at <= beaten();
 delete save.open;
@@ -26,12 +28,17 @@ for (const k of kinds) if (!save.look || !itemOf(k, save.look[k]) || !unlocked(i
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* same */ } };
 const lv = () => LEVELS[POS[save.at]], build = () => save.builds[save.at] || (save.builds[save.at] = save.last ? clone(save.last) : starter(lv())), rules = () => MODES.find((m) => m.id === save.play), money = () => rules().money - cost(build());
 /* the part that may not be used on this level: its name in a sentence, and a small sign with its picture */
-const MANY = { small: "small wheels", big: "big wheels", spike: "spiked wheels", paddle: "paddle wheels", spring: "springs", light: "small engines", heavy: "big engines", rocket: "rockets", balloon: "balloons", float: "floats", glider: "gliders", ballast: "ballast" };
+const MANY = { small: "small wheels", big: "big wheels", spike: "spiked wheels", paddle: "paddle wheels", spring: "springs", light: "small engines", heavy: "big engines", rocket: "rockets", balloon: "balloons", float: "floats", ballast: "ballast" };
 const NOPE = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16.500" fill="none" stroke="#22140f" stroke-width="7"/><path d="M8.500 8.500l23 23" stroke="#22140f" stroke-width="7"/><circle cx="20" cy="20" r="16.500" fill="none" stroke="#e23a1f" stroke-width="4"/><path d="M8.500 8.500l23 23" stroke="#e23a1f" stroke-width="4"/></svg>';
-const sign = (k) => `<i class="no"><img src="art/truck/${face(k)}.webp" alt="">${NOPE}</i>`, banned = (L) => (L.no ? `${sign(L.no)}<span>No ${MANY[L.no]}</span>` : "");
+const sign = (k) => `<i class="no"><img src="art/truck/${face(k)}.webp" alt="">${NOPE}</i>`, ban = (e, L) => { e.hidden = !L.no; e.innerHTML = L.no ? sign(L.no) : ""; if (L.no) e.setAttribute("aria-label", `No ${MANY[L.no]}`); };
+/* the two weight signs, as on real roads: white with a red ring = at the most, blue = at least. In tonnes */
+const tons = (m) => (Math.round(m * 10) / 10).toFixed(1), limit = (L) => (L.most || L.least ? `<svg class="limit" viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="28.500" fill="#22140f"/><circle cx="30" cy="30" r="26" fill="${L.most ? "#e23a1f" : "#fff7e5"}"/><circle cx="30" cy="30" r="${L.most ? 19.5 : 23}" fill="${L.most ? "#fff" : "#1f78dc"}"/><text x="30" y="37.500" text-anchor="middle" font-size="23" fill="${L.most ? "#22140f" : "#fff"}">${tons(L.most || L.least)}</text></svg>` : "");
+const heft = () => { const L = lv(), m = weight(stats(build())); return !L.most && !L.least ? 0 : L.most ? (m > L.most ? 1 : 0) : m < L.least ? -1 : 0; }; // 1 = too heavy for this level, -1 = too light
+/* the shelf fills up over the first levels, so that a beginner chooses between four parts and not eleven */
+const reach = () => (anywhere ? NEW.length : Math.max(POS[save.at], ...LEVELS.map((L, i) => (MODES.some((m) => save.book[m.id].stars[L.id]) ? i + 1 : 0)))), known = () => NEW.slice(0, reach() + 1).flat();
 
 let W = 0, H = 0, S = 40, mode = "map", car = null, picked = null, ghost = null, note = "", raf = 0;
-let cam = { x: 0, y: 0 }, gasOn = false, fireOn = false;
+let cam = { x: 0, y: 0 }, gasOn = false, fireOn = false, backOn = false;
 
 /* ---- drawing: y is flipped, so shapes below use "up is minus" ---- */
 const box = (c, x, y, w, h, r, f) => { c.fillStyle = f; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
@@ -180,13 +187,74 @@ function hill() {
     g.fillStyle = col; g.beginPath(); g.moveTo(px(x0), H + 9); for (let x = x0; x <= x1 + st; x += st) g.lineTo(px(x), py(bed(L, x) - deep - d + 0.1 * Math.sin(x * 1.3 + q * 2) + 0.06 * Math.sin(x * 3.1 + q))); g.lineTo(px(x1) + 9, H + 9); g.fill(); g.strokeStyle = INK; g.lineWidth = 0.05 * S; g.stroke();
   });
   for (const [x, z, r] of (ART.steam || {})[L.id] || []) if (Math.abs(x - cam.x) < W / 2 / S + 2) { g.save(); g.translate(px(x), py(z)); moves.steam(g, L.world, S * r, clock(), Math.round(x)); g.restore(); }
-  evening(); gates("far"); cracks();
+  sagging(); evening(); gates("far"); cracks(); props();
+}
+/* ---- what stands on the track, from level 6 on: crates, logs, ramps with old tyres behind them, seesaws and gates ---- */
+const spot = (x, y, f) => { g.save(); g.translate(px(x), py(y)); g.scale(S, S); f(); g.restore(); };
+function dug(L, x, w, f) { // things half in the ground: drawn only above it, with some loose soil against them
+  g.save(); g.beginPath(); g.moveTo(px(x - w), py(bare(L, x - w) + 4)); for (let u = -w; u <= w + 0.01; u += w / 6) g.lineTo(px(x + u), py(bare(L, x + u) - 0.16)); g.lineTo(px(x + w), py(bare(L, x + w) + 4)); g.closePath(); g.clip(); f(); g.restore();
+  const soil = muddy(L, x) || icy(L, x) ? softOf(L.world)[1] : SOIL[L.world][0]; for (const [u, k] of [[-w * 0.62, 1], [w * 0.66, 0.85], [-w * 0.1, 0.6]]) { g.fillStyle = soil; g.strokeStyle = INK; g.lineWidth = 0.03 * S; g.beginPath(); g.ellipse(px(x + u), py(bare(L, x + u) - 0.15), 0.24 * k * S, 0.1 * k * S, -Math.atan(tilt(L, x)), 0, 7); g.stroke(); g.fill(); }
+}
+const tilt = (L, x) => (bare(L, x + 0.4) - bare(L, x - 0.4)) / 0.8;
+function props() {
+  if (!car || mode === "garage" || car.L !== lv()) return; const L = lv(), near = (x, w = 3) => Math.abs(x - cam.x) < W / 2 / S + w;
+  if (near(START - 5.5)) spot(START - 5.5, bare(L, START - 5.5), () => put(g, "stack", 0, 0));
+  if (L.most && near(L.thin[0][0])) roadSign(L, L.thin[0][0] - 1.1);
+  (L.ob || []).forEach((o, i) => {
+    if (!near(o.x, 8)) return; const q = car.ob[i]; if (o.t === "scale") return weighing(L, o, q);
+    if (o.t === "log") dug(L, o.x, o.r * 1.5, () => spot(o.x, bare(L, o.x) + o.r * 0.35, () => put(g, "log", 0, 0, o.r, o.r)));
+    if (o.t === "crate" && !q.gone) spot(o.x, bare(L, o.x + 0.6), () => { // it rocks when it is hit, and shows how much it has had
+      const since = q.hit ? car.t - q.hit : 9, w = since < 0.35 ? 0.05 * Math.sin(since * 40) * (1 - since / 0.35) : 0, bad = 1 - q.hp / o.need; g.rotate(w - Math.atan(tilt(L, o.x + 0.6))); put(g, "crates", 0, 0);
+      g.strokeStyle = INK; g.lineCap = g.lineJoin = "round"; [[0.12, 0.8, 0.5, -0.5], [1.05, 0.7, -0.6, -0.45], [0.2, 1.42, 0.5, -0.3], [0.75, 0.35, -0.4, -0.3]].forEach(([x, y, u, v], n) => { const k = Math.min(1, bad * 5 - n); if (k <= 0) return; g.lineWidth = 0.05; g.beginPath(); g.moveTo(x, -y); g.lineTo(x + u * 0.35 * k, -y - v * 0.6 * k); g.lineTo(x + u * 0.5 * k, -y - v * 0.35 * k); g.lineTo(x + u * k, -y - v * k); g.stroke(); });
+    });
+    if (o.t === "ramp") {
+      for (let n = o.n - 1; n >= 0; n--) { const x = o.x + o.len + TYRE * (2 * n + 1); dug(L, x, TYRE * 1.3, () => spot(x, bare(L, x) + 0.12, () => { g.rotate(n * 1.3); put(g, "oldtyre", 0, 0); })); }
+      spot(o.x, bare(L, o.x), () => { g.transform(1, -(bare(L, o.x + o.len) - bare(L, o.x)) / o.len, 0, 1, 0, 0); put(g, "ramp", 0, 0, 1, o.h); });
+    }
+    if (o.t === "seesaw") { spot(o.x, bare(L, o.x) + o.h, () => { g.rotate(-Math.atan(q.t)); put(g, "beam", 0, 0); }); spot(o.x, bare(L, o.x), () => put(g, "pivot", 0, 0, 1, o.h)); }
+    if (o.t === "gate") spot(o.x, bare(L, o.x), () => { const y = armAt(o, q) + (shaky(o, car.t) && !calm.matches ? 0.05 * Math.sin(car.t * 70) : 0); put(g, "post", 0, 0); for (const [w, c] of [[0.09, INK], [0.045, "#dfe7ea"]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (const x of [0.12, 0.4]) { g.moveTo(x, -4.55); g.lineTo(x, -y - 1.36); } g.stroke(); } put(g, "slab", 0, -y); });
+  });
+}
+function roadSign(L, x) { // round, with the weight on it
+  spot(x, bare(L, x) + 0.55, () => { g.lineCap = "round"; for (const [w, c] of [[0.15, INK], [0.08, "#8fa6b8"]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -1.5); g.stroke(); }
+    disc(g, 0, -2, 0.62, INK); disc(g, 0, -2, 0.57, L.most ? "#e23a1f" : "#fff7e5"); disc(g, 0, -2, L.most ? 0.43 : 0.5, L.most ? "#fff" : "#1f78dc"); g.fillStyle = L.most ? INK : "#fff"; g.font = '400 0.46px Bangers,"Arial Black",sans-serif'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(tons(L.most || L.least), 0, -1.97); });
+}
+function weighing(L, o, q) { // a steel plate, and a sliding door that lifts once enough weight stands on it
+  const low = q.up > 0 ? 0.02 : 0.1, a = o.x - PLATE, b = o.x - 0.5; roadSign(L, a - 0.5);
+  g.beginPath(); for (let x = a; x <= b + 0.01; x += (b - a) / 12) g.lineTo(px(x), py(bare(L, x) + low + 0.1)); for (let x = b; x >= a - 0.01; x -= (b - a) / 12) g.lineTo(px(x), py(bare(L, x) - 0.06)); g.closePath(); g.fillStyle = "#8fa6b8"; g.strokeStyle = INK; g.lineWidth = 0.05 * S; g.lineJoin = "round"; g.fill(); g.stroke();
+  for (let x = a + 0.35; x < b - 0.3; x += 0.7) { const y = (u) => py(bare(L, u) + low + 0.09); g.fillStyle = "#ffc21f"; g.beginPath(); g.moveTo(px(x), y(x)); g.lineTo(px(x + 0.34), y(x + 0.34)); g.lineTo(px(x + 0.24), y(x + 0.24) + 0.1 * S); g.lineTo(px(x - 0.1), y(x - 0.1) + 0.1 * S); g.fill(); }
+  spot(o.x, bare(L, o.x), () => {
+    const y = 0.06 + 2.75 * q.up, post = (x) => { box(g, x - 0.12, -4.9, 0.24, 4.9, 0.05, INK); box(g, x - 0.075, -4.86, 0.15, 4.82, 0.03, "#5d7488"); }; post(0.62);
+    box(g, 0.04, -y - 2.1, 0.5, 2.1, 0.07, INK); box(g, 0.09, -y - 2.05, 0.4, 2, 0.04, "#1f78dc"); g.fillStyle = "#fff7e5"; for (let i = 0; i < 4; i++) path(g, [[0.09, -y - 0.12 - i * 0.5], [0.49, -y - 0.34 - i * 0.5], [0.49, -y - 0.12 - i * 0.5], [0.09, -y + 0.1 - i * 0.5]].map(([u, v]) => [u, Math.min(-y - 0.05, v)])), g.fill();
+    post(-0.04); box(g, -0.3, -5.05, 1.2, 0.34, 0.08, INK); box(g, -0.25, -5, 1.1, 0.24, 0.05, "#5d7488"); disc(g, 0.29, -5.2, 0.24, INK); disc(g, 0.29, -5.2, 0.18, q.up ? "#39c46a" : "#ff4a30");
+  });
+}
+/* wood flying off a smashed crate, and planks dropping from a bridge that is about to go */
+let bits = [], crumb = 0;
+const chip = (x, y, vx, vy, k = 1) => bits.push({ x, y, vx, vy, k, a: Math.random() * 6, w: (Math.random() - 0.5) * 14, t: 0, c: Math.floor(Math.random() * 2) });
+function wreck(dt) {
+  const c = car, L = c.L; if (c.bang) { const [x, k] = c.bang; c.bang = null; say(k >= 1 ? "crash" : "thud", Math.min(1, k)); if (k < 1) for (let i = 0; i < 3; i++) chip(x, bare(L, x) + 0.5 + Math.random() * 0.8, -1 - Math.random() * 2, 1 + Math.random() * 2, 0.4); }
+  c.ob.forEach((q, i) => { if (!q.gone || q.seen) return; q.seen = true; const x = L.ob[i].x, y = bare(L, x + 0.6), v = Math.max(1, c.vx); for (let n = 0; n < 11; n++) chip(x + Math.random() * 1.1, y + 0.1 + Math.random() * 1.3, v * (0.3 + Math.random() * 0.9), 1.5 + Math.random() * 5, 0.5 + Math.random() * 0.6); for (let n = 0; n < 5; n++) puffs.push({ x: x + 0.3 + Math.random() * 0.7, y: y + Math.random(), vx: v * 0.3, vy: 0.8, r: 0.3 + Math.random() * 0.2, t: 0, life: 0.6 + Math.random() * 0.3, n: n % 3, d: 1 }); });
+  L.ob.forEach((o, i) => { if (o.t !== "gate") return; const q = c.ob[i]; if (q.up <= 0 && q.high) { q.high = false; if (c.moved && Math.abs(o.x - cam.x) < W / 2 / S) { say("thud", 0.5); for (const u of [-0.1, 0.7]) puffs.push({ x: o.x + u, y: bare(L, o.x) + 0.1, vx: u > 0 ? 1.4 : -1.4, vy: 0.5, r: 0.28, t: 0, life: 0.5, n: 1, d: 1 }); } } else if (q.up > 0.5) q.high = true; });
+  for (const p of bits) { p.t += dt; p.vy -= 13 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.w * dt; const y = bare(L, p.x) + 0.06; if (p.y < y && p.y > y - 0.4 && p.vy < 0 && !weak(L, p.x)) { p.y = y; p.vy *= -0.3; p.vx *= 0.6; p.w *= 0.4; } } bits = bits.filter((p) => p.t < 1.7);
+  const q = weak(L, c.x), load = q ? weight(c.s) / q[2] : 0, to = !q || frail(L) !== WOOD ? 0 : 0.1 * Math.min(1, load) + (c.crack && load > 1 ? 0.9 * Math.min(1, c.crack / GIVE) : 0); if (q) hung = q; sag += (to - sag) * (1 - Math.exp(-dt * 9));
+  if (q && load > 1 && c.crack && !c.over) { if (!crumb) say("creak"); crumb += dt; if (crumb % 0.11 < dt) chip(c.x + (Math.random() - 0.5) * 3.4, bare(L, c.x) - 0.35, (Math.random() - 0.5) * 1.5, -0.5, 0.6); if (crumb % 0.4 < dt && crumb > 0.3) say("creak"); }
+}
+function drawBits() { const L = car.L; for (const p of bits) { const k = p.k * Math.min(1, (1.7 - p.t) * 3); if (frail(L) !== WOOD && weak(L, p.x)) { g.save(); g.translate(px(p.x), py(p.y)); g.rotate(p.a); inked(g, [[-0.2, -0.12], [0.08, -0.2], [0.2, 0.02], [0.02, 0.16]].map((q) => q.map((z) => z * k * S * 1.4)), frail(L)[1][p.c], 0.04 * S); g.restore(); } else spot(p.x, p.y, () => { g.rotate(p.a); put(g, "plank", 0, 0, k); }); } }
+/* a weak bridge of planks hangs down under the truck: the picture of it is pulled down a little, most where the truck is. Ice and crust are stiff: they only crack */
+let sag = 0, hung = null, band = null;
+const weak = (L, x) => (L.thin || []).find(([a, b]) => x > a && x < b);
+const dip = (x) => { if (sag < 0.004 || !hung) return 0; const [a, b] = hung, m = Math.max(a + 1.5, Math.min(b - 1.5, car.x)); return x <= a || x >= b ? 0 : sag * Math.min(1, Math.max(0, car.x - a) / 1.5, Math.max(0, b - car.x) / 1.5) * Math.sin((Math.PI / 2) * (x < m ? (x - a) / (m - a) : (b - x) / (b - m))); };
+function sagging() {
+  if (sag < 0.004 || !hung || !car || mode === "garage") return; const L = lv(), [a, b] = hung, z = g.getTransform().a, X0 = Math.max(0, Math.floor(px(a))), X1 = Math.min(W, Math.ceil(px(b))), y = bare(L, (a + b) / 2), T = Math.max(0, py(y + 1.3)), M = py(y + 0.1), B = Math.min(H, py(y - 1.4)); if (X1 - X0 < 4 || M <= T || B <= M) return;
+  band = band || document.createElement("canvas"); const w = Math.round((X1 - X0) * z), h = Math.round((B - T) * z); if (band.width < w || band.height < h) { band.width = w; band.height = h; } const c = band.getContext("2d"); c.clearRect(0, 0, w, h); c.drawImage(view, X0 * z, T * z, w, h, 0, 0, w, h);
+  const st = 3; for (let x = X0; x < X1; x += st) { const d = dip(cam.x + (x + st / 2 - W / 2) / S) * S; if (d < 0.3) continue; const e = Math.min(st, X1 - x); g.drawImage(band, (x - X0) * z, 0, e * z, (M - T) * z, x, T, e + 0.4, M - T + d); g.drawImage(band, (x - X0) * z, (M - T) * z, e * z, (B - M) * z, x, M + d, e + 0.4, Math.max(1, B - M - d)); }
 }
 function gates(side) { for (const [n, x] of [["start", START - 4.2], ["finish", lv().finish]]) { if (mode === "garage" && n === "start") continue; const X = px(x); if (X < -3 * S || X > W + 3 * S) continue; g.save(); g.translate(X, py(ground(lv(), x))); g.scale(S, S); put(g, n + "-" + side, 0, 0); g.restore(); } }
 /* only the ground below the track is painted again, so sunk wheels and a truck that falls through disappear behind it */
-function cover(a, b, off, d) { a = Math.max(a, cam.x - W / 2 / S - 1); b = Math.min(b, cam.x + W / 2 / S + 1); if (a >= b) return; g.save(); g.beginPath(); const n = Math.ceil((b - a) / 0.2), z = g.getTransform().a, at = (i) => a + ((b - a) * i) / n, X = (i) => (i % n ? px(at(i)) : Math.round(px(at(i)) * z) / z); /* its sides on whole pixels, or they show as a thin line */ for (let i = 0; i <= n; i++) g.lineTo(X(i), py(ground(lv(), at(i)) + off(at(i)))); for (let i = n; i >= 0; i--) g.lineTo(X(i), py(ground(lv(), at(i)) - d)); g.closePath(); g.clip(); tiles(); evening(); g.restore(); }
+function cover(a, b, off, d) { const at0 = (x) => bare(lv(), x); a = Math.max(a, cam.x - W / 2 / S - 1); b = Math.min(b, cam.x + W / 2 / S + 1); if (a >= b) return; g.save(); g.beginPath(); const n = Math.ceil((b - a) / 0.2), z = g.getTransform().a, at = (i) => a + ((b - a) * i) / n, X = (i) => (i % n ? px(at(i)) : Math.round(px(at(i)) * z) / z); /* its sides on whole pixels, or they show as a thin line */ for (let i = 0; i <= n; i++) g.lineTo(X(i), py(at0(at(i)) + off(at(i)))); for (let i = n; i >= 0; i--) g.lineTo(X(i), py(at0(at(i)) - d)); g.closePath(); g.clip(); tiles(); evening(); g.restore(); }
 function cracks() {
-  const L = lv(); if (!L.thin || !car || mode === "garage" || !(car.crack > 0)) return; const n = Math.min(1, car.crack / 0.7), X = car.x, y = ground(L, X);
+  const L = lv(); if (!L.thin || !car || mode === "garage" || !(car.crack > 0)) return; const n = Math.min(1, car.crack / GIVE), X = car.x, y = ground(L, X) - dip(X);
   g.strokeStyle = frail(L)[2]; g.lineCap = g.lineJoin = "round"; const zig = (x0, y0, dx, dy, k, w) => { g.lineWidth = w * S; g.beginPath(); g.moveTo(px(x0), py(y0)); const m = 7; for (let i = 1; i <= m; i++) { const t = i / m, o = (i % 2 ? 1 : -1) * (0.05 + 0.05 * Math.abs(Math.sin(i * 3.1 + k))); g.lineTo(px(x0 + dx * t + o * 0.6), py(y0 + dy * t + o)); } g.stroke(); };
   for (const q of [-1, 1]) { zig(X, y + 0.05, q * 3.6 * n, 0.12, q, 0.06); [[0.5, 0.42], [1.2, -0.36], [1.9, 0.44], [2.7, -0.3]].forEach(([u, v], i) => { const k = Math.max(0, Math.min(1, n * 4 - i)); if (k) zig(X + q * u * Math.min(1, n * 1.2), y + 0.07, q * 0.8 * k, v * k, i + q, 0.035); }); }
 }
@@ -194,7 +262,8 @@ const BLOWN = { wind: ["#a9b83f", "#ff8a1c", 0.16, 0.07], ice: ["#ffffff", "#fff
 /* what lies in front of the truck */
 function front() {
   const L = lv(), now = mode === "drive" || mode === "end" ? car.t : 1, live = mode === "drive" || mode === "end";
-  for (const [a, b] of L.mud || []) { cover(a, b, (x) => -0.04 * muddy(L, x) + 0.05 * muddy(L, x) * Math.sin(x * 4), 2.5); if (live) for (const w of splat) disc(g, px(w.x), py(w.y), w.r * S, w.c); }
+  for (const [a, b] of L.mud || []) { cover(a, b, (x) => -0.04 * muddy(L, x) + 0.05 * muddy(L, x) * Math.sin(x * 4), 2.5); }
+  if (live) for (const w of splat) disc(g, px(w.x), py(w.y), w.r * S, w.c);
   for (const [a, b] of L.thin || []) if (live && car.over === "ice") {
     const y = ground(L, car.x); cover(a - 1, b + 1, () => 0.02, 0.62); inked(g, Array.from({ length: 18 }, (_, i) => { const a = (i / 18) * Math.PI * 2, r = i % 2 ? 1 : 0.76 + 0.1 * Math.sin(i * 5); return [px(car.x + 2.9 * r * Math.cos(a)), py(y + 0.2 + 0.42 * r * Math.sin(a))]; }), frail(L)[0], 0.05 * S);
     for (let i = 0; i < 9; i++) { const u = (i - 4) * 0.62, v = 3.4 + (i % 3) * 1.2, t = fell, q = 0.2 + (i % 4) * 0.07; g.save(); g.translate(px(car.x + u * (1 + t * 0.7)), py(y + 0.3 + v * t - 13 * t * t)); g.rotate(i + t * (i % 2 ? 5 : -5)); inked(g, [[-q, -q * 0.6], [q * 0.4, -q], [q, q * 0.1], [q * 0.1, q * 0.8]].map((p) => p.map((z) => z * S)), frail(L)[1][i % 2], 0.045 * S); g.restore(); }
@@ -220,12 +289,19 @@ function front() {
   moves.near(g, L.world, W, H, cam.x * S, cam.y * S, clock(), (x) => py(ground(L, cam.x + (x - W / 2) / S)));
 }
 /* the rocket: a flame that grows and dies with the burn, and smoke left behind in the world; dust off the wheels works the same way */
-let fire = 0, puffs = [], splat = [], drip = 0, dusty = 0, blow = 0, sway = 0, cam0 = 0; const dusts = {};
+let fire = 0, puffs = [], splat = [], drip = 0, dusty = 0, skid = 0, smoky = 0, blow = 0, sway = 0, cam0 = 0; const dusts = {};
 function burn(dt) {
   const c = car, was = fire; fire += ((c.blast ? 1 : 0) - fire) * (1 - Math.exp(-dt * (c.blast ? 22 : 9))); blow += dt; sway += (Math.max(-0.75, -c.vx * 0.045) + 0.06 * Math.sin(blow * 11) * Math.min(1, Math.abs(c.vx) / 6) - sway) * (1 - Math.exp(-dt * 7));
   for (const p of puffs) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - 2.2 * dt; p.vy += (0.5 - p.vy) * 1.6 * dt; } puffs = puffs.filter((p) => p.t < p.life);
+  wreck(dt); const cs = Math.cos(c.a), sn = Math.sin(c.a), at = (lx, ly) => [c.x + lx * cs - ly * sn, c.y + lx * sn + ly * cs];
+  if (c.slip > 0.35 && !c.wet && !c.over) { // the wheels spin: they throw the ground out behind the truck
+    skid += dt * 26 * c.slip; while (skid > 1) { skid--; const w = c.ws[Math.floor(Math.random() * c.ws.length)]; if (!w.slip || !w.hit) continue; const [x, y] = at(w.lx - 0.25, w.ly - w.len - w.r + 0.1); if (muddy(c.L, x) || icy(c.L, x) || Math.random() < 0.35) splat.push({ x, y, vx: -3 - Math.random() * 4, vy: 1.5 + Math.random() * 3, r: 0.04 + Math.random() * 0.07, t: 0, c: icy(c.L, x) ? "#ffffff" : muddy(c.L, x) ? softOf(c.L.world)[Math.random() < 0.5 ? 0 : 1] : SOIL[c.L.world][Math.random() < 0.5 ? 0 : 1] }); else puffs.push({ x, y, vx: -2.5 - Math.random() * 2, vy: 0.7, r: 0.22 + Math.random() * 0.2, t: 0, life: 0.5 + Math.random() * 0.4, n: Math.floor(Math.random() * 3), d: 1 }); }
+  }
+  if (c.strain > 0.3 && !c.over) { // the engine is at its limit: dark smoke out of the exhaust
+    smoky += dt * 15 * c.strain; while (smoky > 1) { smoky--; const [x, y] = at(-0.85 - c.s.x, 1.15 - c.s.y); puffs.push({ x, y, vx: -0.6 - Math.random() * 0.6, vy: 1.7, r: 0.24 + Math.random() * 0.18, t: 0, life: 0.7 + Math.random() * 0.4, n: Math.floor(Math.random() * 3), d: 2 }); }
+  }
   for (const p of splat) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 9 * dt; } splat = splat.filter((p) => p.t < 0.6);
-  const cs = Math.cos(c.a), sn = Math.sin(c.a), at = (lx, ly) => [c.x + lx * cs - ly * sn, c.y + lx * sn + ly * cs]; dusty += dt * Math.min(16, Math.abs(c.vx) * 1.5);
+  dusty += dt * Math.min(16, Math.abs(c.vx) * 1.5);
   if (dusty > 1 && !c.wet && !c.over) { dusty %= 1; const w = c.ws[Math.random() < 0.6 ? 0 : c.ws.length - 1]; if (w.hit && gasOn) { const [x, y] = at(w.lx - 0.2, w.ly - w.len - w.r + 0.12); if (muddy(c.L, x)) splat.push({ x, y, vx: c.vx * 0.3 - 2 * Math.random(), vy: 2 + Math.random() * 2.5, r: 0.05 + Math.random() * 0.08, t: 0, c: softOf(c.L.world)[Math.random() < 0.5 ? 0 : 1] }); else puffs.push({ x, y, vx: c.vx * 0.25, vy: 0.5, r: 0.2 + Math.random() * 0.14, t: 0, life: 0.45 + Math.random() * 0.3, n: Math.floor(Math.random() * 3), d: 1 }); } }
   if (!c.blast) { drip = 0; return; }
   drip += dt * 26; const lit = was < 0.1 ? 4 : 0, n = Math.floor(drip) + lit; drip %= 1;
@@ -234,9 +310,9 @@ function burn(dt) {
     for (let q = 0; q < n; q++) { const back = 2 + Math.random() * 3, side = (Math.random() - 0.5) * (lit ? 4 : 1.4), ago = Math.random() * dt, [x, y] = at(lx, ly); puffs.push({ x: x - c.vx * ago, y: y - c.vy * ago, vx: c.vx * 0.35 - back * cs - side * sn, vy: c.vy * 0.35 - back * sn + side * cs, r: 0.26 + Math.random() * 0.2, t: 0, life: 0.6 + Math.random() * 0.5, n: Math.floor(Math.random() * 3) }); }
   });
 }
-function dustOf(n) { const id = lv().world, key = id + n; if (dusts[key]) return dusts[key]; const i = art["truck/puff" + n]; if (!i) return null; const [m, c] = canvas(i.width, i.height); c.drawImage(i, 0, 0); c.globalCompositeOperation = "source-atop"; c.globalAlpha = 0.5; c.fillStyle = mix(SOIL[id][0], SOIL[id][1], 0.25); c.fillRect(0, 0, m.width, m.height); return (dusts[key] = m); }
+function dustOf(n, soot) { const id = lv().world, key = (soot ? "soot" : id) + n; if (dusts[key]) return dusts[key]; const i = art["truck/puff" + n]; if (!i) return null; const [m, c] = canvas(i.width, i.height); c.drawImage(i, 0, 0); c.globalCompositeOperation = "source-atop"; c.globalAlpha = soot ? 0.75 : 0.5; c.fillStyle = soot ? "#3d3644" : mix(SOIL[id][0], SOIL[id][1], 0.25); c.fillRect(0, 0, m.width, m.height); return (dusts[key] = m); }
 function drawSmoke() { // each puff swells, then shrinks away
-  for (const p of puffs) { const k = p.t / p.life, r = p.r * (k < 0.35 ? 0.6 + k * 1.9 : (1.27 * (1 - k)) / 0.65); if (r > 0.02) { g.save(); g.translate(px(p.x), py(p.y)); g.scale(S * r * 2, S * r * 2); put(g, "puff" + p.n, 0, 0, 1, 1, p.d ? dustOf(p.n) || undefined : undefined); g.restore(); } }
+  for (const p of puffs) { const k = p.t / p.life, r = p.r * (k < 0.35 ? 0.6 + k * 1.9 : (1.27 * (1 - k)) / 0.65); if (r > 0.02) { g.save(); g.translate(px(p.x), py(p.y)); g.scale(S * r * 2, S * r * 2); put(g, "puff" + p.n, 0, 0, 1, 1, p.d ? dustOf(p.n, p.d === 2) || undefined : undefined); g.restore(); } }
 }
 function shadow(x, h) { // on the ground behind the wheels, smaller the higher the truck is; it ends where the ground does
   const L = lv(), k = Math.max(0, 1 - h / 6), r = 2.4 * (0.55 + 0.45 * k), c = x + 0.25; let lo = c - r, hi = c + r; for (const [a, b] of L.pit || []) { if (c > a && c < b) return; if (c <= a) hi = Math.min(hi, a - 0.1); else lo = Math.max(lo, b + 0.1); }
@@ -250,8 +326,14 @@ function draw() {
   if (mode === "garage") return drawGarage(px, py);
   const c = car, down = c.over === "ice" ? 13 * fell * fell : 0; if (!c.wet) shadow(c.x, Math.max(0, c.y - ground(c.L, c.x) - 1.1)); drawSmoke();
   const lost = c.over && c.over !== "win" && c.over !== "quit" && c.over !== "stuck", mood = lost ? "ouch" : c.blast || air > 0.12 ? "wow" : "grin";
-  g.save(); g.translate(px(c.x), py(c.y - down)); g.rotate(-c.a - (c.over === "ice" ? 0.25 * fell : 0)); g.scale(S, S); g.translate(-c.s.x, c.s.y); drawCar(g, c.b, c.ws, { fire, popped: c.popped, mood, sway, flag: !c.L.roof }); g.restore();
-  front();
+  const shake = calm.matches || c.over ? 0 : 0.022 * c.strain * Math.sin(c.t * 95); // it trembles when the engine can't pull any harder
+  g.save(); g.translate(px(c.x), py(c.y - down - dip(c.x) + shake)); g.rotate(-c.a - (c.over === "ice" ? 0.25 * fell : 0)); if (flat) { g.translate(0, 0.9 * S * 0.55 * flat); g.scale(1 + 0.1 * flat, 1 - 0.55 * flat); } g.scale(S, S); g.translate(-c.s.x, c.s.y); drawCar(g, c.b, c.ws, { fire, popped: c.popped, mood, sway, flag: !c.L.roof }); g.restore();
+  drawBits(); front(); if (burst && c.t - burst.at < 0.8) bang(c);
+}
+function bang(c) { // where the balloon was
+  const k = Math.min(1, (c.t - burst.at) / 0.12), q = slotX(burst.i) - c.s.x, x = px(c.x + q), y = py(c.y - c.s.y + 1.7), r = 0.95 * S * (0.5 + 0.5 * k); g.save(); g.translate(x, y); g.rotate(-0.12);
+  inked(g, Array.from({ length: 22 }, (_, i) => { const a = (i / 22) * Math.PI * 2, z = r * (i % 2 ? 0.66 : 1 + 0.12 * Math.sin(i * 3)); return [z * Math.cos(a) * 1.2, z * Math.sin(a)]; }), "#ffd23f", 0.05 * S);
+  g.font = `400 ${(0.72 * S * (0.5 + 0.5 * k)).toFixed(1)}px Bangers,"Arial Black",sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 0.12 * S; g.strokeStyle = INK; g.lineJoin = "round"; g.strokeText("Pop!", 0, 0.04 * S); g.fillStyle = "#e23a1f"; g.fillText("Pop!", 0, 0.04 * S); g.restore();
 }
 
 /* ---- garage ---- */
@@ -260,27 +342,20 @@ const used = (k) => build().deck.filter((x) => x === k).length + build().wheels.
 const free = (k) => (k === lv().no ? false : k === "driver" ? !used(k) : money() >= PARTS[k].price);
 let deckY = 0, wide = false;
 function garageCam() { // the car stands beside the terrain card on wide screens and under it on tall ones
-  wide = W > H * 1.5; const m = $("map").getBoundingClientRect(), v = view.getBoundingClientRect(), mw = m.right - v.left, mh = $("map").classList.contains("open") ? $("mapc").getBoundingClientRect().top - v.top + 58 : ($("note").hidden ? m.bottom : $("note").getBoundingClientRect().top) - v.top, low = H < 330; // an open Info card lies over the truck, which stays where it is
+  wide = W > H * 1.5; const m = $("map").getBoundingClientRect(), v = view.getBoundingClientRect(), mw = m.right - v.left, mh = m.bottom - v.top + ($("load").hidden ? 0 : 44), low = H < 330;
   const aw = wide ? W - mw : W, topY = wide ? (!low ? 58 : $("where").getBoundingClientRect().right > m.right + 20 ? 30 : 6) : mh, ah = H - topY - (wide ? 44 : 50);
-  S = Math.max(12, Math.min(aw / (W < 560 ? 4.7 : 5.2), ah / (H < 460 || W < 560 ? 3.45 : 3.7), 110)); deckY = 1.35;
+  S = Math.max(12, Math.min(aw / (W < 560 ? 4.4 : 5.1), ah / (H < 460 || W < 560 ? 3.3 : 3.6), 124)); deckY = 1.35;
   cam.x = START - (wide ? mw / 2 : 0) / S; const g0 = ground(lv(), START); cam.y = g0 + H / 2 / S - (wide ? 34 : 46) / S; deckY += g0;
 }
 const slotAt = (zone, i) => zone === "wheel" ? { x: START + slotX(i), y: deckY - 0.62 } : { x: START + slotX(i % 5), y: deckY + 0.34 + LIFT + ROW * Math.floor(i / 5) };
 const tankAt = (b, i) => [0, 3].some((q) => b.deck[q] === "float" && Math.abs(slotX(i) - TANK.x[q]) < 0.75); // a tank hangs where this wheel would go
-/* the engine lids stand open while an engine is being changed */
-let hood = 0, bay = false, swing = 0;
+/* the engine lids stand open here, so you can see which engines are in */
+const OPEN = 1.08; let hood = 0, swing = 0;
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function swingLids() {
-  const to = bay || (picked && PARTS[picked].job === "Engine") ? 1.08 : 0;
-  if (calm.matches) { hood = to; return; }
-  if (swing || Math.abs(hood - to) < 0.01) return;
-  let was = performance.now();
-  const go = (t) => {
-    const end = bay || (picked && PARTS[picked].job === "Engine") ? 1.08 : 0, dt = Math.min(0.05, Math.max(0, t - was) / 1000); was = t;
-    hood += (end - hood) * (1 - Math.exp(-dt * 11)); swing = 0; if (mode !== "garage") { hood = 0; return; }
-    if (Math.abs(hood - end) < 0.01) hood = end; else swing = requestAnimationFrame(go);
-    draw();
-  };
+  if (calm.matches) { hood = OPEN; return; }
+  if (swing || hood === OPEN) return; let was = performance.now();
+  const go = (t) => { const dt = Math.min(0.05, Math.max(0, t - was) / 1000); was = t; swing = 0; if (mode !== "garage") { hood = 0; return; } hood += (OPEN - hood) * (1 - Math.exp(-dt * 11)); if (OPEN - hood < 0.01) hood = OPEN; else swing = requestAnimationFrame(go); draw(); };
   swing = requestAnimationFrame(go);
 }
 function drawGarage(sx, sy) {
@@ -300,16 +375,17 @@ function drawGarage(sx, sy) {
     const full = wheelZone ? b.wheels[i] : b.deck[i];
     if (picked ? !ok : full || i > 4 || (!wheelZone && i === 2)) return;
     const shape = () => { g.beginPath(); if (wheelZone) g.arc(sx(p.x), sy(p.y), r, 0, 7); else g.roundRect(sx(p.x) - r, sy(p.y) - r, r * 2, r * 2, 8); };
-    g.fillStyle = ok ? (full || (wheelZone && tankAt(b, i)) ? "#ffd23f40" : "#ffd23fb8") : wheelZone && tankAt(b, i) ? "#fff7e500" : "#fff7e580"; shape(); g.fill(); g.lineWidth = ok ? 5 : 2.5; g.strokeStyle = INK; g.setLineDash(ok ? [] : [6, 5]); g.stroke(); g.setLineDash([]); if (ok) { g.lineWidth = 2; g.strokeStyle = "#fff7e5"; g.stroke(); }
+    g.fillStyle = ok ? (full || (wheelZone && tankAt(b, i)) ? "#ffd23f40" : "#ffd23fb8") : wheelZone && tankAt(b, i) ? "#fff7e500" : "#fff7e540"; shape(); g.fill(); g.lineWidth = ok ? 5 : 1.5; g.strokeStyle = ok ? INK : "#22140f90"; g.setLineDash(ok ? [] : [6, 5]); g.stroke(); g.setLineDash([]); if (ok) { g.lineWidth = 2; g.strokeStyle = "#fff7e5"; g.stroke(); }
   };
   for (let i = 0; i < 5; i++) show("wheel", i);
   for (let i = 0; i < 5; i++) show("deck", i);
-  // what each empty slot is for
-  const tight = 0.8 * S < 50, tag = (x, y, t, col = "#fff7e5") => { g.font = "700 14px 'Comic Neue',Rubik,sans-serif"; const w = g.measureText(t).width + 12; box(g, x - w / 2 - 2, y - 13, w + 4, 26, 8, INK); box(g, x - w / 2, y - 11, w, 22, 6, col); g.fillStyle = INK; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t, x, y + 1); };
-  for (const i of [0, 1, 3, 4]) if (!b.deck[i] && (!picked || PARTS[picked].job === JOBS[i])) { const p = slotAt("deck", i), gap = Math.max(0, 58 - 0.8 * S), out = i === 0 ? -gap : i === 4 ? gap : 0; tag(sx(p.x) + out, sy(p.y) - (tight ? 0.3 * S + 10 : 0), JOBS[i]); }
-  if (!picked || isWheel(picked)) { const gaps = [2, 1, 3, 0, 4].filter((i) => !b.wheels[i] && (!picked || !refuse(b, picked, "wheel", i))); for (const i of tight ? gaps.slice(0, 1) : gaps) { const p = slotAt("wheel", i), low = $("hint").getBoundingClientRect().top - view.getBoundingClientRect().top - 17; tag(sx(p.x), tankAt(b, i) ? Math.min(low, sy(p.y) + 0.3 * S + 8) : sy(p.y), "Wheel"); } }
-  // a float hangs under the frame, so its slot says where it went
-  for (const i of [0, 3]) if (b.deck[i] === "float") { const p = slotAt("deck", i), x = sx(p.x) - (i === 0 ? Math.max(0, 58 - 0.8 * S) : 0), y = sy(p.y) - (tight ? 0.3 * S + 10 : 0); inked(g, [[x - 7, y + 11], [x + 7, y + 11], [x, y + 20]], "#ffd23f", 2); tag(x, y, "Float", "#ffd23f"); }
+  // the name of the slot or part under the mouse, or how to take off the part that was tapped once
+  const at = chosen && fitted(chosen) ? chosen : over, k = at && fitted(at);
+  if (at && !ghost && (k || !picked)) {
+    const p = slotAt(at.zone, at.i), t = at === chosen ? (matchMedia("(pointer:coarse)").matches ? "Tap again to remove" : "Click again to remove") : k ? PARTS[k].name : at.zone === "wheel" ? "Wheel" : JOBS[at.i];
+    g.font = "700 13px 'Comic Neue',Rubik,sans-serif"; const w = g.measureText(t).width + 14, x = Math.max(w / 2 + 6, Math.min(W - w / 2 - 6, sx(p.x))), y = sy(p.y) - (at.zone === "deck" ? 0.42 : 0.36) * S - 10;
+    box(g, x - w / 2, y - 11, w, 22, 7, INK); g.fillStyle = "#fff7e5"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t, x, y + 1);
+  }
   // where the weight sits
   const s = stats(b), mx = X + s.x * S, my = Y - s.y * S, bad = problem(b).startsWith("It will");
   disc(g, mx, my, 13, INK); disc(g, mx, my, 11, "#fff7e5"); disc(g, mx, my, 8, bad ? "#d9341c" : "#1b8a5a"); g.fillStyle = "#fff7e5"; g.fillRect(mx - 1, my - 8, 2, 16); g.fillRect(mx - 8, my - 1, 16, 2);
@@ -324,12 +400,26 @@ TRAY.forEach((k) => {
   e.addEventListener("pointerdown", (ev) => { if (free(k)) down = { k, x: ev.clientX, y: ev.clientY, from: "tray", id: ev.pointerId }; });
   e.addEventListener("click", () => {
     if (dropped) { dropped = false; return; }
-    bay = false; if (free(k)) { picked = picked === k ? null : k; note = ""; say("pick"); if (picked) fold(); }
+    chosen = null; const s = free(k) && picked !== k && spotFor(k);
+    if (s && place(k, s)) { pop(k, true); if (k === "heavy") learn(); } // one tap: it goes into the first free slot
+    else if (free(k)) { picked = picked === k ? null : k; note = picked ? "Tap a slot to swap" : ""; say("pick"); }
     else { say("no"); picked = null; note = k === lv().no ? `No ${MANY[k]} on this level` : k === "driver" ? "Your driver is already in the truck" : `${PARTS[k].name} costs ${PARTS[k].price}. Take something off first`; }
     refresh();
   });
 });
 function trayPics() { for (const k of TRAY) { const [w, h, , , s] = ART.truck[face(k)], c = $("part-" + k).firstChild.getContext("2d"); c.setTransform(1, 0, 0, 1, 76, 52); c.clearRect(-76, -52, 152, 104); icon(c, k, Math.min(148 / (w / s), 100 / (h / s), 96)); } }
+const spotFor = (k) => { const b = build(), at = PARTS[k].at; if (at === "spring") { const i = b.wheels.findIndex((w) => w && !w.s); return i < 0 ? null : { zone: "wheel", i }; } if (at === "wheel") { const i = [0, 4, 2, 1, 3].find((q) => !b.wheels[q] && !refuse(b, k, "wheel", q)); return i === undefined ? null : { zone: "wheel", i }; } const i = (PARTS[k].job === "Engine" ? [4, 1] : [0, 3]).find((q) => !b.deck[q] && !refuse(b, k, "deck", q)); return i === undefined ? null : { zone: "deck", i }; };
+/* the very first truck: an arrow at the big engine, then at Play. Never again after that */
+let lesson = 0, taught = 0; // lesson 1 = tap the engine, 2 = see it fit, 3 = press Play
+function learn() { if (lesson !== 1) return; lesson = 2; clearTimeout(taught); taught = setTimeout(() => { if (lesson === 2) { lesson = 3; note = ""; refresh(); } }, 1500); }
+function teach() {
+  const e = $("point"), b = build(); if (save.taught || POS[save.at] || beaten() || mode !== "garage") { lesson = 0; e.hidden = true; return ""; }
+  if (!b.deck.includes("heavy")) lesson = free("heavy") ? 1 : 0; else if (lesson < 2) lesson = 3; const to = lesson === 1 ? $("part-heavy") : lesson === 3 ? $("go") : null; e.hidden = !to;
+  if (to) { const r = to.getBoundingClientRect(), o = $("stage").parentNode.getBoundingClientRect(); e.style.left = r.left - o.left + r.width / 2 + "px"; e.style.top = r.top - o.top + "px"; }
+  return lesson === 1 ? "Tap the big engine" : lesson === 2 ? "It fits by itself" : lesson === 3 ? "Now press Play" : "";
+}
+let over = null; // the slot under the mouse; a finger has none
+let chosen = null; // the fitted part that was tapped once: the next tap takes it off
 let down = null, dropped = false, shaking = false; // shaking = the dice are filling the truck
 function hitSlot(cx, cy) {
   const r = view.getBoundingClientRect(), x = cam.x + (cx - r.left - W / 2) / S, y = cam.y - (cy - r.top - H / 2) / S; let best = null, bd = 0.62;
@@ -354,35 +444,48 @@ function place(k, s) {
   note = ""; picked = null; if (mode === "garage" && !shaking) say("fit");
   return true;
 }
+const same = (a, b) => !!a && !!b && a.zone === b.zone && a.i === b.i, fitted = (s) => (s.zone === "wheel" ? (build().wheels[s.i] || {}).k : build().deck[s.i]);
+function takeOff(s) { // on a wheel with a spring the spring goes first
+  const w = s.zone === "wheel" && build().wheels[s.i]; if (w && w.s) { w.s = false; delete w.s; return "spring"; } return lift(s);
+}
 view.addEventListener("pointerdown", (ev) => {
   if (mode !== "garage") return;
-  const s = hitSlot(ev.clientX, ev.clientY); bay = false;
-  if (!s) { picked = null; note = ""; return refresh(); }
-  if (picked) { if (!place(picked, s)) say("no"); return refresh(); }
-  const before = JSON.stringify(build()), k = lift(s);
-  if (k) { say("off"); picked = k; note = ""; down = { k, x: ev.clientX, y: ev.clientY, from: "car", before, id: ev.pointerId }; }
-  else if (s.zone === "deck") { bay = JOBS[s.i] === "Engine"; note = bay ? (lv().no === "heavy" ? "This is an engine slot. Only small engines here" : "This is an engine slot. Pick a small or big engine") : `This is an extra slot. Pick a ${["rocket", "balloon", "float", "glider", "ballast"].filter((q) => q !== lv().no).join(", ").replace(/, (\w+)$/, " or $1")}`; }
+  const s = hitSlot(ev.clientX, ev.clientY);
+  if (!s) { picked = chosen = null; note = ""; return refresh(); }
+  if (picked) { const k = picked; if (place(k, s)) pop(k, true); else say("no"); return refresh(); }
+  const k = fitted(s); note = "";
+  if (!k || k === "driver") { chosen = null; if (!k) note = s.zone === "wheel" ? "Pick a wheel" : JOBS[s.i] === "Engine" ? "Pick an engine" : "Pick an extra part"; return refresh(); }
+  if (same(chosen, s)) { pop(takeOff(s), false); say("off"); if (!fitted(s)) chosen = null; }
+  else { chosen = s; say("pick"); down = { k, slot: s, x: ev.clientX, y: ev.clientY, from: "car", before: JSON.stringify(build()), id: ev.pointerId }; }
   refresh();
 });
+view.addEventListener("pointermove", (ev) => { if (mode !== "garage" || ev.pointerType !== "mouse") return; const s = hitSlot(ev.clientX, ev.clientY), was = over; over = s && (s.zone === "wheel" || s.i < 5) ? s : null; if (over ? !same(over, was) : was) draw(); });
+view.addEventListener("pointerleave", () => { if (over) { over = null; if (mode === "garage") draw(); } });
 addEventListener("pointermove", (ev) => {
   if (!down || ev.pointerId !== down.id) return;
   if (!ghost && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 10) return;
   if (down.from === "tray" && !ghost && $("tray").scrollWidth > $("tray").clientWidth + 2 && Math.abs(ev.clientX - down.x) > Math.abs(ev.clientY - down.y) * 1.5 && ev.pointerType !== "mouse") { down = null; return; }
-  const r = view.getBoundingClientRect(); if (!ghost) fold(); picked = down.k; ghost = { x: ev.clientX - r.left, y: ev.clientY - r.top }; refresh(true);
+  const r = view.getBoundingClientRect(); if (!ghost && down.from === "car") lift(down.slot); chosen = null; picked = down.k; ghost = { x: ev.clientX - r.left, y: ev.clientY - r.top }; refresh(true);
 });
 addEventListener("pointerup", (ev) => {
   if (!down || ev.pointerId !== down.id) return;
   if (ghost) {
     const s = hitSlot(ev.clientX, ev.clientY); ghost = null;
     if (down.from === "tray") { dropped = true; setTimeout(() => (dropped = false), 50); }
-    if (s) { if (!place(down.k, s) && down.from === "car") save.builds[save.at] = JSON.parse(down.before); }
+    if (s) { const k = down.k; if (place(k, s)) { if (down.from === "tray") pop(k, true); } else if (down.from === "car") save.builds[save.at] = JSON.parse(down.before); }
+    else if (down.from === "car") { pop(down.k, false); say("off"); }
     picked = null; refresh();
   }
   down = null;
 });
 addEventListener("pointercancel", () => { if (down && down.from === "car") save.builds[save.at] = JSON.parse(down.before); down = ghost = null; if (mode === "garage") { picked = null; refresh(); } });
 
-const goals = (L) => ["Finish", `Under ${L.times[0]} s`, `Under ${L.times[1]} s`];
+/* a small popup: what was just added or taken off */
+let popping = 0;
+function pop(k, on) {
+  if (!k) return; const e = $("toast"); e.className = on ? "" : "off"; e.innerHTML = `<b>${PARTS[k].name} ${on ? "added" : "removed"}</b>${on ? `<i>${PARTS[k].tip}</i>` : ""}`; e.hidden = true; void e.offsetWidth; e.hidden = false; clearTimeout(popping); popping = setTimeout(() => (e.hidden = true), 1700);
+}
+const tellHint = (t) => { $("hint").firstElementChild.textContent = t; $("hint").hidden = !t; };
 const row = (n) => [1, 2, 3].map((i) => star(n >= i)).join("");
 const star = (on) => `<svg class="star${on ? " got" : ""}" viewBox="0 0 24 24" width="20" height="20"><path d="M12 2.200l2.900 6.300 6.900.800-5.100 4.700 1.400 6.800L12 17.400l-6.100 3.400 1.400-6.800-5.100-4.700 6.900-.800z"/></svg>`;
 function refresh(quick) {
@@ -391,13 +494,14 @@ function refresh(quick) {
   if (!quick) {
     keep();
     const b = build(), s = stats(b), bad = problem(b), L = lv(), m = money();
-    $("where").textContent = `${POS[L.id] + 1}. ${L.name}`; $("go").textContent = "Play";
-    $("note").textContent = L.note; $("ban").innerHTML = banned(L); $("ban").hidden = !L.no; $("goals").innerHTML = goals(L).map((t, i) => `<span>${star((save.stars[save.at] || 0) > i).repeat(i + 1)}${t}</span>`).join("");
+    $("where").textContent = `${POS[L.id] + 1}. ${L.name}`; $("go").textContent = "Play"; for (let f = W < 560 ? 23 : H < 460 ? 20 : 24, e = $("where"); f > 13; f--) { e.style.fontSize = f + "px"; if (e.scrollWidth <= e.clientWidth + 1) break; }
+    $("note").textContent = `Try: ${L.note}`;
+    const off = heft(), e0 = $("load"); e0.hidden = !L.most && !L.least; e0.className = off ? "bad" : ""; e0.innerHTML = `${limit(L)}<b>${tons(weight(s))} t</b>${off ? `<i>${off > 0 ? "Too heavy" : "Too light"}</i>` : ""}`;
     $("money").innerHTML = `<b>${m}</b> left of ${rules().money}`;
-    for (const k of TRAY) { const e = $("part-" + k); e.classList.toggle("on", picked === k); e.classList.toggle("buy", !free(k) && picked !== k); e.classList.toggle("shut", k === L.no); e.children[2].textContent = k === L.no ? "Not here" : k === "driver" ? (used(k) ? "In the truck" : "Free") : PARTS[k].price; }
-    $("facts").innerHTML = [["Weight", (s.m - s.lift / 11) / 14], ["Pull", s.pull / s.m / 9], ["Budget used", cost(b) / rules().money]].map(([t, v]) => `<div>${t}<b><i style="width:${Math.max(3, Math.min(100, v * 100)).toFixed(0)}%"></i></b></div>`).join("");
+    const shelf = known(); for (const k of TRAY) { const e = $("part-" + k); e.hidden = !shelf.includes(k); e.classList.toggle("on", picked === k); e.classList.toggle("buy", !free(k) && picked !== k); e.classList.toggle("shut", k === L.no); e.children[2].textContent = k === L.no ? "Not here" : k === "driver" ? (used(k) ? "In the truck" : "Free") : PARTS[k].price; }
+    $("facts").innerHTML = [["Weight", (s.m - s.lift / 11) / 14], ["Pull", s.pull / s.m / 9]].map(([t, v]) => `<div>${t}<b><i style="width:${Math.max(3, Math.min(100, v * 100)).toFixed(0)}%"></i></b></div>`).join("");
     $("go").disabled = !!bad;
-    $("hint").firstElementChild.textContent = note || (picked ? `${PARTS[picked].tip}. Goes in ${{ Engine: "an engine slot", Extra: "an extra slot" }[PARTS[picked].job] || (picked === "spring" ? "a wheel" : "a wheel slot")}` : bad || (H < 300 || (W < 560 && H < 440) ? "Tap a part, then tap a slot" : "Tap a part, then a slot. The round marker shows where the weight sits"));
+    const say1 = teach(); tellHint(say1 || note || (picked ? PARTS[picked].tip : bad));
     map();
   }
   garageCam(); draw();
@@ -411,29 +515,29 @@ function photo(x, y, cx, cy, tilt, z, late, extra, k = "big") {
 }
 /* ten places, five levels in each */
 const PLACES = { river: "Green valley", rocks: "Dry hills", ice: "Snow", tunnel: "Mine", mud: "Swamp", beach: "Beach", wind: "Windy hills", gap: "Desert", wall: "Mountains", volcano: "Volcano" }; // in the order they are played
-const total = () => LEVELS.reduce((a, L) => a + (save.stars[L.id] || 0), 0), SCREENS = ["garage", "gtop", "map", "hint", "end", "dtop", "pads", "pickmap", "all", "look", "home"];
-let from = () => maps(); // the screen that All levels and My truck go back to
+const total = () => LEVELS.reduce((a, L) => a + (save.stars[L.id] || 0), 0), SCREENS = ["garage", "gtop", "map", "note", "toast", "hint", "end", "dtop", "pads", "stuck", "point", "pickmap", "all", "look", "home"];
+let from = () => maps(); // the screen that All levels and My truck go back to: home, one level, or the garage
 const isNew = () => kinds.some((k) => LOOKS[k].some((q) => q.at > save.seen && q.at <= beaten()));
 function maps() {
-  mode = "map"; picked = null; keep(); for (const k of SCREENS) $(k).hidden = k !== "pickmap";
-  const L = lv(), at = POS[L.id], five = LEVELS.filter((q) => q.world === L.world); $("mname").textContent = L.name; $("mstars").innerHTML = row(save.stars[L.id] || 0); $("mban").innerHTML = banned(L); $("mban").hidden = !L.no; $("pic").src = `art/${L.id}/photo.webp`; $("pic").alt = L.name;
-  const no = shut(L); $("pickmap").classList.toggle("shut", no); $("choose").disabled = no; $("choose").innerHTML = no ? `${lock}Beat level ${at} first` : "Choose this level"; $("mnum").textContent = `Level ${at + 1} on ${rules().name}`; $("place").textContent = PLACES[L.world]; $("dots").innerHTML = five.map((q) => `<i class="${q === L ? "on" : save.stars[q.id] ? "won" : ""}"></i>`).join("");
+  mode = "map"; picked = null; $("point").hidden = true; keep(); for (const k of SCREENS) $(k).hidden = k !== "pickmap";
+  const L = lv(), at = POS[L.id], five = LEVELS.filter((q) => q.world === L.world); $("mname").textContent = L.name; $("mstars").innerHTML = row(save.stars[L.id] || 0); ban($("mban"), L); $("mload").innerHTML = limit(L); $("mload").hidden = !L.most && !L.least; $("mload").setAttribute("aria-label", L.most ? `At most ${tons(L.most)} tonnes` : `At least ${tons(L.least)} tonnes`); $("pic").src = `art/${L.id}/photo.webp`; $("pic").alt = L.name;
+  const no = shut(L); $("pickmap").classList.toggle("shut", no); $("choose").disabled = no; $("choose").innerHTML = no ? lock + at : "Build"; if (no) $("choose").setAttribute("aria-label", `Beat level ${at} first`); else $("choose").removeAttribute("aria-label"); $("mnum").textContent = `Level ${at + 1} on ${rules().name}`; $("dots").innerHTML = five.map((q) => `<i class="${q === L ? "on" : save.stars[q.id] ? "won" : ""}"></i>`).join("");
   from = maps; $("mine").classList.toggle("new", isNew());
   for (const n of [1, LEVELS.length - 1]) new Image().src = `art/${LEVELS[(at + n) % LEVELS.length].id}/photo.webp`;
 }
-/* every level on one screen, a row for each place */
+/* every level on one screen, a row for each place. Play and the level name in the garage lead here */
 function all() {
-  mode = "all"; for (const k of SCREENS) $(k).hidden = k !== "all"; $("shut").hidden = from === home; // the Home button already goes there
+  if (from !== garage) from = home; mode = "all"; picked = null; keep(); for (const k of SCREENS) $(k).hidden = k !== "all"; $("shut").hidden = from !== garage;
   const w = $("rows"), won = LEVELS.filter((L) => save.stars[L.id]).length; $("sum").innerHTML = `${won} of ${LEVELS.length} beaten on ${rules().name} <span>${star(true)} ${total()} of ${LEVELS.length * 3}</span>`;
   w.innerHTML = Object.entries(PLACES).map(([k, name]) => `<section><h2>${name}</h2><div>${LEVELS.map((L, i) => (L.world !== k ? "" : `<button data-id="${L.id}" class="${L.id === save.at ? "on" : ""}${shut(L) ? " shut" : ""}" ${shut(L) ? "disabled" : ""} aria-label="Level ${i + 1}, ${L.name}, ${shut(L) ? "locked" : (save.stars[L.id] || 0) + " stars"}"><i style="--i:${LEVELS.slice(0, i).filter((q) => q.world === k).length};background-image:url(art/strips/${k}.webp)"></i><b>${i + 1}</b><span>${L.name}</span><em>${shut(L) ? lock : row(save.stars[L.id] || 0)}</em></button>`)).join("")}</div></section>`).join("");
   const on = w.querySelector(".on"); if (on) on.scrollIntoView({ block: "center" });
 }
 $("rows").onclick = (e) => { const b = e.target.closest("button"); if (b) { save.at = b.dataset.id; maps(); } };
-$("every").onclick = all; $("shut").onclick = () => from();
+$("mback").onclick = all; $("shut").onclick = () => from();
 const turn = (n) => { save.at = LEVELS[(POS[save.at] + n + LEVELS.length) % LEVELS.length].id; maps(); };
-$("prev").onclick = () => turn(-1); $("next").onclick = () => turn(1); $("choose").onclick = () => garage(); $("back").onclick = maps;
+$("prev").onclick = () => turn(-1); $("next").onclick = () => turn(1); $("choose").onclick = () => garage(); $("where").onclick = () => { from = garage; all(); };
 let sw = null; $("pic").addEventListener("pointerdown", (e) => (sw = e.clientX)); addEventListener("pointerup", (e) => { if (sw !== null && mode === "map" && Math.abs(e.clientX - sw) > 40) turn(e.clientX < sw ? 1 : -1); sw = null; });
-addEventListener("keydown", (e) => { if (mode === "map" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) turn(e.key === "ArrowLeft" ? -1 : 1); if (mode === "all" && e.key === "Escape") from(); });
+addEventListener("keydown", (e) => { if (mode === "map" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) turn(e.key === "ArrowLeft" ? -1 : 1); if (e.key === "Escape") { if (mode === "all") from(); else if (mode === "map") all(); } });
 /* ---- my truck: pick the truck, its paint and who drives ---- */
 const KIND = { car: "Truck", paint: "Paint", driver: "Driver" }, ONE = { car: "truck", paint: "paint", driver: "driver" }; // tab names, and the word used in a sentence
 let tab = "car", trying = { ...PLAIN }, showing = { ...PLAIN }, fresh = 0, hop = 0, hopping = 0; // trying = what you picked in the workshop, which may still be locked; showing = the same, once its pictures are there
@@ -448,12 +552,12 @@ function workshop(kind) {
 function shelf() { // the tabs and the cards under them
   const n = beaten(), all = kinds.flatMap((k) => LOOKS[k]); $("lsum").innerHTML = `${n} of ${LEVELS.length} levels beaten <span>${all.filter(unlocked).length} of ${all.length} unlocked</span>`;
   $("tabs").innerHTML = kinds.map((k) => `<button class="btn${k === tab ? " on" : ""}" data-tab="${k}" aria-pressed="${k === tab}">${KIND[k]}${LOOKS[k].some((q) => q.at > fresh && q.at <= n) ? "<i>New</i>" : ""}</button>`).join("");
-  $("cards").innerHTML = LOOKS[tab].map((q) => `<button data-id="${q.id}" class="${trying[tab] === q.id ? "on" : ""}${unlocked(q) ? "" : " shut"}" aria-label="${q.name}${unlocked(q) ? "" : `, unlocks at ${q.at} levels`}">${picOf(tab, q)}<span>${q.name}</span><em>${unlocked(q) ? (save.look[tab] === q.id ? "In use" : q.at > fresh && q.at <= n ? "New" : "Unlocked") : lock + q.at + " levels"}</em></button>`).join("");
+  $("cards").innerHTML = LOOKS[tab].map((q) => `<button data-id="${q.id}" class="${trying[tab] === q.id ? "on" : ""}${unlocked(q) ? "" : " shut"}" aria-label="${q.name}${unlocked(q) ? "" : `, unlocks at ${q.at} levels`}">${picOf(tab, q)}<span>${q.name}</span><em>${unlocked(q) ? (save.look[tab] === q.id ? "In use" : q.at > fresh && q.at <= n ? "New" : "Unlocked") : lock + q.at}</em></button>`).join("");
   const on = $("cards").querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 function tryOn() { // shows what is picked; it goes on the truck at once if you own it
   const q = itemOf(tab, trying[tab]), ok = unlocked(q); if (ok) { save.look = { ...save.look, [tab]: q.id }; keep(); }
-  $("lname").textContent = q.name; $("lnote").innerHTML = ok ? "In use" : `${lock}Beat ${more(q)} to unlock this ${ONE[tab]}`; const l = { ...trying };
+  $("lname").textContent = q.name; $("lnote").innerHTML = ok ? "In use" : lock + q.at; $("lnote").setAttribute("aria-label", ok ? "In use" : `Beat ${more(q)} to unlock this ${ONE[tab]}`); const l = { ...trying };
   load(TRUCK.concat(lookPics(l))).then(() => { if (mode !== "look" || JSON.stringify(l) !== JSON.stringify(trying)) return; showing = l; if (calm.matches) return drawShop(); hop = 1; if (!hopping) hopping = requestAnimationFrame(bounce); });
 }
 let hopAt = 0;
@@ -472,7 +576,7 @@ addEventListener("keydown", (e) => { if (mode !== "look") return; if (e.key === 
 /* ---- the home page: your own truck at the canyon, the three difficulties, and Play. What moves there moves by CSS alone: the driver, the bushes, the clouds, a ball of brush and the wind ---- */
 const lying = () => W > H, homePics = (l) => { const k = lying() ? "wide" : "tall"; return ["home/back-" + k, "home/live-" + k, "home/shadow", `home/${l.car}`, `home/${l.car}-paint`, "home/cab", "home/who-" + l.driver, "truck/cloud0", "truck/cloud1", "truck/cloud2"]; };
 function home() {
-  mode = "home"; picked = null; keep(); from = home; for (const k of SCREENS) $(k).hidden = k !== "home"; $("hmine").classList.toggle("new", isNew()); modes(); size(); stir(); new Image().src = `art/${save.at}/photo.webp`; // the next screen
+  mode = "home"; picked = null; $("point").hidden = true; keep(); from = home; for (const k of SCREENS) $(k).hidden = k !== "home"; $("hmine").classList.toggle("new", isNew()); modes(); size(); stir(); new Image().src = `art/${save.at}/photo.webp`; // the next screen
 }
 function modes() {
   $("modes").innerHTML = MODES.map((m) => { const n = LEVELS.filter((L) => save.book[m.id].stars[L.id]).length, on = m.id === save.play; return `<button data-id="${m.id}" role="radio" aria-checked="${on}" class="btn${on ? " on" : ""}"><b>${m.name}</b><em>${n} of ${LEVELS.length} beaten</em></button>`; }).join("");
@@ -525,8 +629,18 @@ let dozing = 0; for (const n of ["pointerdown", "pointermove", "keydown"]) addEv
 function stir() { if (mode !== "home") return; clearTimeout(dozing); $("hscene").classList.remove("rest"); dozing = setTimeout(() => $("hscene").classList.add("rest"), 60000); } // nobody there for a minute: the wind drops
 const setMode = (id) => { save.play = id; keep(); modes(); };
 $("modes").onclick = (e) => { const b = e.target.closest("button"); if (b) { setMode(b.dataset.id); $("modes").querySelector(".on").focus({ preventScroll: true }); } };
-$("start").onclick = () => maps(); $("hmine").onclick = () => workshop(); $("hall").onclick = () => all(); for (const b of document.querySelectorAll(".homeb")) b.onclick = () => home();
+$("start").onclick = () => { from = home; all(); }; $("hmine").onclick = () => workshop(); for (const b of document.querySelectorAll(".homeb")) b.onclick = () => home();
 addEventListener("keydown", (e) => { const n = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0; if (mode === "home" && n) { setMode(MODES[(MODES.indexOf(rules()) + n + MODES.length) % MODES.length].id); $("modes").querySelector(".on").focus({ preventScroll: true }); } });
+/* the yellow signs from beside the track, on the small map as well. The most important ones get their place first */
+const POSTS = { drop: [[[-0.09, 0.36], [0.09, 0.36], [0.09, -0.02], [0.28, -0.02], [0, -0.38], [-0.28, -0.02], [-0.09, -0.02]]], load: [[[-0.3, -0.28], [0.3, -0.28], [0.2, 0.12], [-0.2, 0.12]], [[-0.1, 0.12], [-0.1, 0.32], [0.1, 0.32], [0.1, 0.12]]], low: [[[-0.36, 0.3], [0.36, 0.3], [0.36, 0.18], [-0.36, 0.18]], [[0, 0.12], [0.22, -0.12], [0.08, -0.12], [0.08, -0.32], [-0.08, -0.32], [-0.08, -0.12], [-0.22, -0.12]]], rock: [[[-0.3, -0.26], [-0.36, 0.02], [-0.16, 0.26], [0.12, 0.28], [0.34, 0.06], [0.28, -0.26]]], steps: [[[-0.38, -0.26], [0.36, -0.26], [0.36, 0.24], [0.12, 0.24], [0.12, 0.06], [-0.12, 0.06], [-0.12, -0.1], [-0.38, -0.1]]], steep: [[[-0.36, -0.26], [0.36, -0.26], [0.36, 0.3]]],
+  wind: [0.18, 0, -0.18].map((d, i) => [[-0.36, d + 0.04], [[0.2, 0.36, 0.1][i], d + 0.04], [[0.2, 0.36, 0.1][i], d - 0.05], [-0.36, d - 0.05]]), ice: [0, 1, 2].map((i) => { const u = Math.cos((i * Math.PI) / 3), v = Math.sin((i * Math.PI) / 3); return [[-0.38 * u - 0.05 * v, -0.38 * v + 0.05 * u], [0.38 * u - 0.05 * v, 0.38 * v + 0.05 * u], [0.38 * u + 0.05 * v, 0.38 * v - 0.05 * u], [-0.38 * u + 0.05 * v, -0.38 * v - 0.05 * u]]; }) };
+POSTS.water = POSTS.mud = [0.18, -0.02, -0.22].map((d) => [...Array.from({ length: 7 }, (_, i) => [-0.36 + i * 0.12, d + (i % 2 ? 0.06 : -0.03)]), ...Array.from({ length: 7 }, (_, i) => [0.36 - i * 0.12, d - 0.08 + (i % 2 ? 0.06 : -0.03)])]);
+POSTS.bumps = [[[-0.4, -0.22], ...Array.from({ length: 17 }, (_, i) => [-0.4 + i * 0.05, -0.08 + 0.18 * Math.abs(Math.sin((i * Math.PI) / 5.33))]), [0.4, -0.22]]];
+function signs(c, L, X, Y, r) {
+  const mid = ([a, b]) => (a + b) / 2, want = [["drop", (L.pit || []).map(mid)], ["load", (L.thin || []).map(mid)], ["low", (L.roof || []).map((q) => q[0] + 3)], ["steps", (L.steps || []).slice(0, 1).map((q) => q[0])], ["water", (L.water || []).map(mid)], ["mud", (L.mud || []).map(mid)], ["ice", (L.ice || []).map((q) => q[0] + 3)], ["wind", (L.wind || []).map(mid)], ["rock", (L.rocks || []).map(mid)], ["bumps", (L.waves || []).map(mid)]].flatMap(([k, a]) => a.map((x) => [k, x]));
+  let up = 0; for (let x = START + 8; x < L.finish - 4; x += 1) if (!up && lid(L, x + 4) - lid(L, x) > 2.6) up = x + 3; if (up) want.push(["steep", up]);
+  const k = 9.5, done = []; for (const [n, x] of want) { const u = Math.max(k + 44, Math.min(r.width - k - 24, X(x))), y = Math.max(k + 2, Math.min(r.height - k - 2, Y(lid(L, x)) - k - 13)); if (done.some((q) => Math.abs(q - u) < 2 * k + 3) || done.length > 5) continue; done.push(u); const at = ([a, b]) => [u + a * 13, y - b * 13]; inked(c, [[u, y - k], [u + k, y], [u, y + k], [u - k, y]], "#ffc21f", 2); for (const p of POSTS[n]) poly(c, p.map(at), INK); }
+}
 /* the whole level, small */
 function map() {
   const m = $("mapc"), r = m.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1), c = m.getContext("2d"), L = lv(), E = SOIL[L.world]; m.width = r.width * d; m.height = r.height * d; c.scale(d, d);
@@ -541,21 +655,20 @@ function map() {
   for (const [p, q] of L.thin || []) { c.fillStyle = L.world === "volcano" ? "#ff7a1c" : SKY[L.world].day[1]; c.fillRect(X(p), Y(ground(L, p)) + 4, X(q) - X(p), r.height); c.fillStyle = frail(L)[1][1]; c.fillRect(X(p), Y(ground(L, p)) - 1, X(q) - X(p), 5); }
   if (L.world === "volcano" || L.world === "beach") for (const [p, q] of [...(L.pit || []), ...(L.world === "beach" && L.thin || [])]) { c.fillStyle = L.world === "beach" ? "#3f9fc0" : "#ff7a1c"; c.fillRect(X(p) + 3, r.height - 7, X(q) - X(p) - 6, 7); }
   for (const [p, q, f] of L.wind || []) { const d = Math.sign(f); c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.lineCap = "round"; for (let i = 0; i < 6; i++) { const x = p + ((i + 0.5) / 6) * (q - p), y = Y(lid(L, x)) - 12 - (i % 3) * 9; c.beginPath(); c.moveTo(X(x) + 9 * d, y); c.lineTo(X(x) - 9 * d, y); c.lineTo(X(x) - 5 * d, y - 3); c.stroke(); } }
+  for (const o of L.ob || []) { const x = X(o.x + (o.t === "ramp" ? 2 : 0.5)), y = Y(bare(L, o.x)); c.fillStyle = o.t === "gate" ? "#e0503a" : o.t === "scale" ? "#1f78dc" : o.t === "ramp" || o.t === "seesaw" ? "#ffd23f" : "#b57b43"; c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); if (o.t === "ramp") { c.moveTo(x - 7, y); c.lineTo(x + 6, y - 7); c.lineTo(x + 6, y); } else if (o.t === "seesaw") { c.moveTo(x - 9, y - 1); c.lineTo(x + 9, y - 8); c.lineTo(x + 9, y - 5); c.lineTo(x - 9, y + 2); } else if (o.t === "log") c.arc(x, y - 2, 4, 0, 7); else if (o.t === "gate") c.rect(x - 2.5, y - 17, 5, 11); else if (o.t === "scale") c.rect(x - 2.5, y - 14, 5, 14); else c.rect(x - 4, y - 8, 8, 8); c.closePath(); c.fill(); c.stroke(); }
+  signs(c, L, X, Y, r);
   const f = X(L.finish), y = Y(ground(L, L.finish)); c.fillStyle = INK; c.fillRect(f - 1, y - 22, 3, 22); c.fillRect(f + 1, y - 23, 15, 12); for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? INK : "#fff7e5"; c.fillRect(f + 2 + (i % 3) * 4.3, y - 22 + Math.floor(i / 3) * 5, 4.4, 5); }
   c.save(); c.translate(X(START), Y(ground(L, START)) - 6); c.scale(7, 7); drawCar(c, { deck: [null, null, "driver"], wheels: [{ k: "big" }, null, null, null, { k: "big" }] }, [0, 4].map((i) => ({ i, k: "big", r: 0.62, len: 0.16, spin: 0 })), { flag: false }); c.restore();
 }
-const unfold = (on) => { $("map").classList.toggle("open", on); $("more").setAttribute("aria-expanded", on); $("more").textContent = on ? "Close" : "Info"; };
-$("more").onclick = () => { unfold(!$("map").classList.contains("open")); tell(false); refresh(); }; // on small screens one of the two is open at a time
-$("clue").onclick = () => { tell($("note").hidden); unfold(false); refresh(); };
-const fold = () => { if (!wide && $("more").offsetWidth) { tell(false); unfold(false); } }; // on a phone the open card covers the slots
+$("clue").onclick = () => tell($("note").hidden);
 function tell(on) { $("clue").setAttribute("aria-expanded", on); $("note").hidden = !on; } // the hint stays hidden until it is asked for
-$("reset").onclick = () => { save.builds[save.at] = starter(lv()); picked = null; note = "Back to the first setup"; refresh(); };
+$("reset").onclick = () => { save.builds[save.at] = starter(lv()); picked = chosen = null; note = ""; refresh(); };
 $("random").onclick = () => {
-  const pick = (a) => a[Math.floor(Math.random() * a.length)], was = build(); picked = null; shaking = true; setTimeout(() => { shaking = false; }); say("fit");
+  const shelf = known(), pick = (a) => a[Math.floor(Math.random() * a.length)], was = build(); picked = chosen = null; shaking = true; setTimeout(() => { shaking = false; }); say("fit");
   for (let t = 0; t < 300; t++) {
     save.builds[save.at] = { deck: Array(10).fill(null), wheels: Array(5).fill(null) };
     build().deck[2] = "driver";
-    for (let n = 0; n < 12; n++) { const k = pick(["small", "big", "spike", "paddle", "small", "spring", "light", "heavy", "light", "rocket", "balloon", "float", "glider", "ballast"]), deck = PARTS[k].at === "deck", i = Math.floor(Math.random() * 5); if (free(k) && !(deck ? build().deck[i] : k !== "spring" && build().wheels[i])) place(k, { zone: deck ? "deck" : "wheel", i }); }
+    for (let n = 0; n < 12; n++) { const k = pick(["small", "big", "spike", "paddle", "small", "spring", "light", "heavy", "light", "rocket", "balloon", "float", "ballast"].filter((q) => shelf.includes(q))), deck = PARTS[k].at === "deck", i = Math.floor(Math.random() * 5); if (free(k) && !(deck ? build().deck[i] : k !== "spring" && build().wheels[i])) place(k, { zone: deck ? "deck" : "wheel", i }); }
     if (!problem(build())) { picked = null; note = ""; return refresh(); }
   }
   save.builds[save.at] = was; refresh();
@@ -575,7 +688,7 @@ function listen() { // has to run inside a tap or a key press, or the browser ke
 function speakers() { for (const e of document.querySelectorAll(".snd")) e.classList.toggle("on", want.music || want.fx); $("s-music").setAttribute("aria-checked", want.music); $("s-fx").setAttribute("aria-checked", want.fx); }
 let opener = null;
 function soundCard(open) { // the run waits while the card is open
-  $("sndcard").hidden = !open; if (open) { opener = document.activeElement; $("s-music").focus({ preventScroll: true }); if (mode === "drive") { held = true; press(false); ignite(false); cancelAnimationFrame(raf); if (noise) noise.stop(); } return; }
+  $("sndcard").hidden = !open; if (open) { opener = document.activeElement; $("s-music").focus({ preventScroll: true }); if (mode === "drive") { held = true; idle(); cancelAnimationFrame(raf); if (noise) noise.stop(); } return; }
   if (opener) opener.focus({ preventScroll: true }); if (held) { held = false; if (mode === "drive") { last = 0; if (noise) noise.start(car); raf = requestAnimationFrame(frame); } }
 }
 for (const e of document.querySelectorAll(".snd")) e.onclick = () => soundCard(true);
@@ -587,18 +700,20 @@ document.addEventListener("click", (e) => { const b = e.target.closest("button")
 speakers();
 
 /* ---- driving ---- */
-let last = 0, acc = 0, hud = 0;
+let jammed = false, burst = null, wasPopped = 0; // jammed = the way out was offered once and stays for this run
+let last = 0, acc = 0, hud = 0, advice = 0; // advice = when the words on the screen go away again
 const press = (v) => { gasOn = v; $("gas").classList.toggle("on", v); };
-const ignite = (v) => { fireOn = v; };
-let calling = false; const run = async () => { if (calling || problem(build())) return; const id = lv().id; if (!ready(id)) { calling = true; $("go").textContent = $("again").textContent = "Loading"; await wait(id); calling = false; if (lv().id !== id || (mode !== "garage" && mode !== "end")) return; } drive(); };
+const ignite = (v) => { fireOn = v; if (v && mode === "drive" && !save.fired) { save.fired = true; $("hint").hidden = true; } };
+const reverse = (v) => { backOn = v; $("rev").classList.toggle("on", v); }, idle = () => { press(false); ignite(false); reverse(false); };
+let calling = false; const run = async () => { if (calling || problem(build())) return; const id = lv().id; if (!ready(id)) { calling = true; $("go").textContent = $("retry").textContent = "Loading"; await wait(id); calling = false; if (lv().id !== id || (mode !== "garage" && mode !== "end")) return; } $("retry").textContent = "Drive again"; drive(); };
 /* the ground pictures end somewhere: on a very wide screen the view stops there, so their bare edge never shows */
 function stay() { const g = ART.maps[lv().id], a = Math.min(...g.map((t) => t[1])) + W / 2 / S + 0.1, b = Math.max(...g.map((t) => t[1] + t[3] / PPM)) - W / 2 / S - 0.1; cam.x = a < b ? Math.max(a, Math.min(b, cam.x)) : (a + b) / 2; }
 const rise = () => (H > W ? (0.1 * H) / S : H < 460 ? 0.1 : 0.6); // how far above the truck the middle of the picture is: tall screens keep it low, clear of the buttons
 function drive() {
   if (problem(build()) || holds(build(), lv().no)) return;
-  save.last = clone(build()); keep(); car = makeCar(clone(build()), lv()); mode = "drive"; picked = null; press(false); ignite(false); fire = drip = fell = air = sway = 0; puffs = []; splat = []; $("fuel").hidden = !car.s.rockets;
-  $("garage").hidden = $("gtop").hidden = $("map").hidden = $("end").hidden = true; $("dtop").hidden = $("pads").hidden = $("hint").hidden = false;
-  $("hint").firstElementChild.textContent = matchMedia("(pointer:coarse)").matches ? "Hold Gas to go, let go to slow down" : car.s.rockets ? "Hold → or Space to go, hold R to fire the rocket" : "Hold → or Space to go, let go to slow down";
+  save.last = clone(build()); keep(); car = makeCar(clone(build()), lv()); mode = "drive"; picked = null; idle(); fire = drip = fell = air = sway = 0; puffs = []; splat = []; bits = []; sag = crumb = skid = smoky = flat = 0; jammed = false; burst = null; wasPopped = 0; save.taught = true; clearTimeout(taught); $("point").hidden = $("stuck").hidden = $("toast").hidden = $("note").hidden = true; $("fuel").hidden = !car.s.rockets;
+  $("garage").hidden = $("gtop").hidden = $("map").hidden = $("end").hidden = true; $("dtop").hidden = $("pads").hidden = false;
+  const thumb = matchMedia("(pointer:coarse)").matches; advice = 0; tellHint(!POS[save.at] && !save.stars[save.at] ? (thumb ? "Hold Gas to go" : "Hold → to go, ← to go back") : car.s.rockets && !save.fired ? (thumb ? "Hold the rocket button to fire" : "Hold R to fire the rocket") : "");
   size(); cam.x = car.x + 3; stay(); cam.y = car.y + rise(); cam0 = cam.y; last = 0; acc = 0; showHud(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); if (noise) noise.start(car);
 }
 function follow(dt) {
@@ -608,10 +723,13 @@ function follow(dt) {
 function frame(t) {
   if (mode !== "drive" || held) return;
   const dt = last ? Math.min(0.05, (t - last) / 1000) : 0; last = t; acc += dt;
-  while (acc >= DT && !car.over) { step(car, gasOn, fireOn); acc -= DT; }
+  while (acc >= DT && !car.over) { step(car, gasOn, fireOn, backOn); acc -= DT; }
   burn(dt); air = car.ws.some((w) => w.hit) || car.wet ? 0 : air + dt;
-  if (noise) noise.drive(car, gasOn, dt, muddy(car.L, car.x) ? 1 : icy(car.L, car.x) ? 2 : 0);
-  if (car.t > 2.5) $("hint").hidden = true;
+  if (noise) noise.drive(car, gasOn || backOn, dt, muddy(car.L, car.x) ? 1 : icy(car.L, car.x) ? 2 : 0);
+  const p = (car.popped || []).length; if (p > wasPopped) { wasPopped = p; burst = { at: car.t, i: car.popped[p - 1] }; advice = car.t + 2.5; tellHint("The balloon popped"); }
+  if (car.block && car.ob.some((q) => q.no)) { advice = car.t + 1; if ($("hint").hidden) tellHint("Too light for this gate"); }
+  if (car.block && gasOn && car.L.ob.some((o) => o.t === "crate" && Math.abs(o.x - car.x) < 4)) { advice = car.t + 2.5; tellHint(matchMedia("(pointer:coarse)").matches ? "Back up, then ram it" : "Back up with ←, then ram it"); } // every time a crate holds
+  if (car.t > Math.max(2.5, advice)) $("hint").hidden = true; jammed = jammed || car.jam; $("stuck").hidden = !jammed;
   follow(dt);
   draw();
   if (t - hud > 90) { hud = t; showHud(); }
@@ -623,26 +741,19 @@ function showHud() {
   const L = lv(), n = car.over && car.over !== "win" ? 0 : 1 + L.times.filter((t) => car.t <= t).length, k = Math.max(0, Math.min(1, (car.x - START) / (L.finish - START)));
   if (shown !== L.id + n) { shown = L.id + n; $("run").innerHTML = row(n); }
   $("dist").textContent = L.name; $("time").textContent = car.t.toFixed(1) + " s"; $("way").style.setProperty("--k", k.toFixed(4)); $("spin").style.transform = `rotate(${(k * (L.finish - START) * 60).toFixed(0)}deg)`;
-  if (car.s.rockets) { const e = $("fuel"), out = car.rocket <= 0; $("tell").textContent = out ? "Empty" : car.blast ? "Firing" : "Hold to fire"; e.classList.toggle("on", car.blast); e.classList.toggle("out", out); $("ring").style.strokeDasharray = `${(Math.max(0, car.rocket / BURN) * 100).toFixed(1)} 200`; }
+  if (car.s.rockets) { const e = $("fuel"), out = car.rocket < 0.08; e.classList.toggle("on", car.blast); e.classList.toggle("out", out); $("ring").style.strokeDasharray = `${(Math.max(0, car.rocket / BURN) * 100).toFixed(1)} 200`; }
 }
 const PIT = { beach: "Into the sea", volcano: "Into the lava", gap: "Into the canyon" }, CRUST = { ice: "Through the ice", volcano: "Through the crust" };
-function why(c) { // the headline and one tip, from what stopped the truck and where
-  const L = c.L, b = c.b, x = c.x, ok = (k) => L.no !== k, one = (...q) => q.find(([k]) => ok(k))[1], ahead = (list) => (list || []).some(([a, z]) => x > a - 3 && x < z + 1);
-  if (c.over === "pit") return [PIT[L.world] || "Into the gap", L.wind && L.wind[0][2] > 0 ? one(["rocket", "The wind slows you down. Bring more pull, or a rocket for the jump."], [0, "The wind slows you down. Bring more pull, and take the jump faster."]) : one(["rocket", "Go faster, fire a rocket as you leave the edge, or make the truck lighter."], ["glider", "Go faster, add a glider, or make the truck lighter."], [0, "Go faster, or make the truck lighter."])];
-  if (c.over === "roof") {
-    if (b.wheels.some((w) => w && w.k === "big") || b.deck.some((k) => k === "balloon" || k === "rocket" || k === "glider")) return ["Too tall", one(["small", "Smaller wheels, and nothing stacked up high."], [0, "No big wheels, and nothing stacked up high."])];
-    if (ahead(L.pit)) return ["Into the roof", "It hit the far edge and bounced up. Go faster, so it clears the gap."];
-    return ["Into the roof", c.a > Math.atan((lid(L, x + 1.5) - lid(L, x - 1.5)) / 3) ? "The nose came up. Let go of the gas for a moment over bumps, or put weight at the front." : "The nose dug in and the back came up. Move the weight further back."];
-  }
-  if (c.over === "head") return ["Upside down", "Let go of the gas when the nose lifts, or move the weight forward."];
-  if (c.over === "ice") return [CRUST[L.world] || "Through the planks", `The truck is too heavy for the ${L.world === "ice" ? "thin ice" : L.world === "volcano" ? "thin crust" : "bridge"}. ${one(["light", "Use one small engine and fewer parts"], [0, "Use fewer parts"])}${ok("balloon") ? ", or a balloon" : ""}.`];
-  if (c.over === "sunk") return ["Sunk", one(["float", "The truck needs to float. Add a float, or make it lighter."], ["balloon", "The truck needs to float. Make it lighter, or add a balloon."], [0, "The truck needs to float. Make it lighter."])];
-  if (c.over !== "stuck") return ["Run ended", ""];
-  const tip = c.wet > 0.2 && !c.ws.some((w) => w.hit) ? one(["paddle", "It floats, but it needs to push. A paddle wheel works best in water."], [0, "It floats, but it needs to push. Put more wheels in the water."]) : ahead(L.mud) ? (ok("balloon") ? one(["big", "A balloon, bigger wheels or more wheels all help on soft ground."], [0, "A balloon, paddle wheels or more wheels all help on soft ground."]) : "Bigger wheels or more wheels help on soft ground. So does a lighter truck.") : ahead(L.ice) && ok("spike") && !b.wheels.some((w) => w && w.k === "spike") ? "Only spikes hold on ice. Get up some speed before the hill, too." : ahead(L.wind) && L.wind[0][2] > 0 ? one(["ballast", "Ballast stops the wind pushing it back. More pull helps too."], [0, "It needs more pull against this wind."]) : (L.stones || []).some(([q]) => Math.abs(q - x) < 3) || (L.steps || []).some(([q]) => Math.abs(q - x) < 4) ? one(["spring", "Springs help it over the bumps. So does more pull."], [0, "Bigger wheels help it over the bumps. So does more pull."]) : ahead(L.waves) ? one(["spring", "Springs smooth out the bumps, and a lighter truck keeps its speed."], [0, "A lighter truck keeps its speed over the bumps."]) : lid(L, x + 1) - lid(L, x - 1) > 0.9 ? one(["spike", "It needs more pull for this hill, and wheels that grip. Spikes grip best."], [0, "It needs more pull for this hill, and more wheels with grip."]) : "Give it more pull, or make it lighter.";
-  return ["Stuck", tip];
+function why(c) { // the headline: what ended the run
+  const L = c.L, b = c.b;
+  if (c.over === "pit") return PIT[L.world] || "Into the gap";
+  if (c.over === "roof") return b.wheels.some((w) => w && w.k === "big") || b.deck.some((k) => k === "balloon" || k === "rocket") ? "Too tall" : "Into the roof";
+  return { head: "Upside down", ice: CRUST[L.world] || "Through the planks", sunk: "Sunk", stuck: c.ob.some((q) => q.no) ? "Too light for the gate" : "Stuck", crush: "Crushed" }[c.over] || "Run ended";
 }
+let flat = 0; // the truck under a press, 0 to 1
+function flatten(t0) { const o = car.L.ob.findIndex((q) => q.t === "gate" && Math.abs(q.x - car.x) < 4), q = car.ob[o], up0 = q ? q.up : 0; const go = (t) => { if (mode !== "end") return; flat = Math.min(1, Math.max(0, t - t0) / 130); if (q) q.up = Math.max(0.2, up0 * (1 - flat) + 0.2 * flat); draw(); if (flat < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); }
 let fell = 0; // the car dropping through the ice, 0 to 1
-function plunge(t0) { const go = (t) => { if (mode !== "end") return; fell = Math.min(1, Math.max(0, t - t0) / 1000); draw(); if (fell < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); }
+function plunge(t0) { const go = (t) => { if (mode !== "end") return; fell = Math.min(1, Math.max(0, t - t0) / 1000); sag *= 0.8; draw(); if (fell < 1) requestAnimationFrame(go); }; requestAnimationFrame(go); }
 function coast() { // past the flag the truck rolls on and slows down; the time and the result stand
   const me = car, time = car.t; let was = 0, left = 2.6; acc = 0;
   const go = (t) => {
@@ -654,35 +765,37 @@ function coast() { // past the flag the truck rolls on and slows down; the time 
   requestAnimationFrame(go);
 }
 function finish() {
-  mode = "end"; press(false); ignite(false); showHud(); draw(); if (noise) noise.stop(0.12); say(car.over === "win" ? "win" : "lose"); if (car.over === "ice") plunge(performance.now()); if (car.over === "win") coast();
+  mode = "end"; $("stuck").hidden = $("hint").hidden = true; idle(); showHud(); draw(); if (noise) noise.stop(0.12); say(car.over === "win" ? "win" : "lose"); if (car.over === "ice") plunge(performance.now()); if (car.over === "crush") { say("crash", 1); flatten(performance.now()); } if (car.over === "win") coast();
   const L = lv(), win = car.over === "win", got = win ? 1 + L.times.filter((t) => car.t <= t).length : 0;
   const before = beaten(); if (win) save.stars[save.at] = Math.max(save.stars[save.at] || 0, got); const now = beaten();
   keep(); const gift = kinds.flatMap((k) => LOOKS[k].map((q) => ({ ...q, kind: k }))).find((q) => q.at > before && q.at <= now), up = nextUp(), e = $("gift");
   e.hidden = !gift; if (gift) { e.innerHTML = `${picOf(gift.kind, gift)}<span><b>New ${ONE[gift.kind]}: ${gift.name}</b>Use it now</span>`; e.dataset.kind = gift.kind; }
-  $("soon").hidden = !win || !!gift || !up || now === before; if (up) $("soon").textContent = `Beat ${more(up)} to unlock: ${up.name}`;
-  const [head, tip] = win ? [L.name + " is beaten"] : why(car); $("why").textContent = head;
+  $("soon").hidden = !win || !!gift || !up || now === before; if (up) { $("soon").innerHTML = lock + up.at; $("soon").setAttribute("aria-label", `Beat ${more(up)} to unlock: ${up.name}`); }
+  $("end").className = win ? "" : "lost"; $("why").textContent = win ? L.name + " is beaten" : "Failed";
   $("far").innerHTML = win ? row(got) : ""; $("far").hidden = !win;
-  $("tip").textContent = win ? `Your time was ${car.t.toFixed(1)} s. ${got < 3 ? `Finish under ${L.times[got - 1]} s for ${got + 1} stars.` : "That's all three stars."}` : tip;
-  const next = win && POS[save.at] < LEVELS.length - 1; $("again").textContent = next ? "Next level" : "Drive again"; $("again").dataset.next = next ? 1 : ""; $("retry").hidden = !next || got > 2; $("retry").parentNode.classList.toggle("three", !$("retry").hidden);
-  setTimeout(() => { if (mode === "end") { $("end").hidden = false; $("pads").hidden = true; for (let i = 0; i < got; i++) setTimeout(() => mode === "end" && say("star", i), 700 + i * 230); if (gift) setTimeout(() => mode === "end" && say("gift"), 1600); } }, car.over === "quit" ? 0 : car.over === "ice" ? 1000 : 650);
+  $("tip").textContent = win ? `${car.t.toFixed(1)} s` : why(car); $("tip").classList.toggle("big", win);
+  const next = win && POS[save.at] < LEVELS.length - 1; // lost: the Garage is the main button. Won: the next level is
+  $("again").textContent = next ? "Next level" : win ? "Drive again" : "Garage"; $("again").dataset.to = next ? "next" : win ? "again" : "garage"; $("toGarage").hidden = !win; $("retry").hidden = win && (!next || got > 2); $("retry").parentNode.classList.toggle("three", win && !$("retry").hidden);
+  setTimeout(() => { if (mode === "end") { $("end").hidden = false; $("pads").hidden = true; for (let i = 0; i < got; i++) setTimeout(() => mode === "end" && say("star", i), 700 + i * 230); if (gift) setTimeout(() => mode === "end" && say("gift"), 1600); } }, car.over === "quit" ? 0 : car.over === "ice" || car.over === "crush" ? 1000 : 650);
 }
-function garage() { if (shut(lv())) return maps(); mode = "garage"; tell(false); unfold(false); const L = lv(), id = L.id; if (!ready(id)) wait(id).then(() => mode === "garage" && draw()); note = !L.no ? "" : strip(build(), L.no) ? `No ${MANY[L.no]} on this level, so yours came off` : ""; bay = false; hood = 0; $("pickmap").hidden = $("all").hidden = $("look").hidden = $("home").hidden = true; $("garage").hidden = $("gtop").hidden = $("map").hidden = $("hint").hidden = false; $("end").hidden = $("dtop").hidden = $("pads").hidden = true; size(); }
+function garage() { if (shut(lv())) return all(); mode = "garage"; tell(false); $("toast").hidden = true; const L = lv(), id = L.id; if (!ready(id)) wait(id).then(() => mode === "garage" && draw()); note = !L.no ? "" : strip(build(), L.no) ? `No ${MANY[L.no]} on this level, so yours came off` : ""; chosen = over = null; hood = 0; $("pickmap").hidden = $("all").hidden = $("look").hidden = $("home").hidden = true; $("garage").hidden = $("gtop").hidden = $("map").hidden = $("hint").hidden = false; $("end").hidden = $("dtop").hidden = $("pads").hidden = $("stuck").hidden = true; size(); }
+$("stuck").onclick = () => { if (mode === "drive" && jammed) { car.over = "stuck"; idle(); cancelAnimationFrame(raf); finish(); } };
 $("go").onclick = run; $("toGarage").onclick = garage;
 $("retry").onclick = run; addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && mode === "end" && !$("end").hidden && $("sndcard").hidden && !e.target.closest("button")) $("again").click(); });
-$("again").onclick = () => { if ($("again").dataset.next) turn(1); else run(); };
-$("gift").onclick = () => { const k = $("gift").dataset.kind, q = LOOKS[k].filter((z) => z.at <= beaten()).pop(); $("end").hidden = true; from = maps; workshop(k); trying[k] = q.id; tryOn(); shelf(); };
+$("again").onclick = () => { const to = $("again").dataset.to; if (to === "next") { save.at = LEVELS[POS[save.at] + 1].id; garage(); } else if (to === "garage") garage(); else run(); };
+$("gift").onclick = () => { const k = $("gift").dataset.kind, q = LOOKS[k].filter((z) => z.at <= beaten()).pop(); $("end").hidden = true; from = garage; workshop(k); trying[k] = q.id; tryOn(); shelf(); };
 $("quit").onclick = () => { if (mode === "drive") { car.over = "quit"; mode = "end"; if (noise) noise.stop(); garage(); } };
 // Gas is the button, or anywhere on the picture
-const HOLDS = [[$("gas"), press], [view, press], [$("fuel"), ignite]];
+const HOLDS = [[$("gas"), press], [view, press], [$("fuel"), ignite], [$("rev"), reverse]];
 for (const [b, hold] of HOLDS) {
   b.addEventListener("pointerdown", (e) => { if (mode !== "drive") return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) { /* not a live pointer */ } hold(true); });
   for (const n of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(n, () => mode === "drive" && hold(false));
   b.addEventListener("contextmenu", (e) => e.preventDefault());
 }
-const KEYS = ["ArrowRight", "ArrowUp", "KeyD", "KeyW", "Space"], FIRE = ["KeyR", "ShiftLeft", "ShiftRight"];
-for (const [ev, v] of [["keydown", true], ["keyup", false]]) addEventListener(ev, (e) => { if (mode !== "drive") return; const hold = KEYS.includes(e.code) ? press : FIRE.includes(e.code) ? ignite : null; if (!hold) return; e.preventDefault(); hold(v); });
-addEventListener("blur", () => { press(false); ignite(false); });
-document.addEventListener("visibilitychange", () => { if (ear) { if (document.hidden) ear.suspend(); else if (want.music || want.fx) ear.resume(); } press(false); ignite(false); last = 0; });
+const KEYS = ["ArrowRight", "ArrowUp", "KeyD", "KeyW", "Space"], BACK = ["ArrowLeft", "ArrowDown", "KeyA", "KeyS"], FIRE = ["KeyR", "ShiftLeft", "ShiftRight"];
+for (const [ev, v] of [["keydown", true], ["keyup", false]]) addEventListener(ev, (e) => { if (mode !== "drive") return; const hold = KEYS.includes(e.code) ? press : FIRE.includes(e.code) ? ignite : BACK.includes(e.code) ? reverse : null; if (!hold) return; e.preventDefault(); hold(v); });
+addEventListener("blur", () => { idle(); });
+document.addEventListener("visibilitychange", () => { if (ear) { if (document.hidden) ear.suspend(); else if (want.music || want.fx) ear.resume(); } idle(); last = 0; });
 
 function size() {
   const r = $("stage").getBoundingClientRect(), d = Math.min(1.5, devicePixelRatio || 1); W = r.width; H = r.height; if (!W || !H) return;
