@@ -2,7 +2,7 @@
    paint = main, second and third colour */
 window.LOOKS = {
   car: [
-    { id: "pickup", name: "Pickup", at: 0, paint: ["#1f74d6", "#ff8a1c", "#ffd23f"] },
+    { id: "pickup", name: "Explorer", at: 0, paint: ["#f5a02b", "#fbe9c6", "#e8502f"] },
     { id: "farm", name: "Farm truck", at: 3, paint: ["#2f9f8c", "#fff1d0", "#d8371c"] },
     { id: "safari", name: "Safari truck", at: 7, paint: ["#e3b862", "#4a2f22", "#fff1d0"] },
     { id: "fire", name: "Fire engine", at: 13, paint: ["#d8281c", "#fff6e6", "#ffc21f"] },
@@ -23,7 +23,7 @@ window.LOOKS = {
     { id: "gold", name: "Gold", at: 50, paint: ["#f2b21e", "#fff3bd", "#c4561a"] },
   ],
   driver: [
-    { id: "racer", name: "Racing driver", at: 0 },
+    { id: "racer", name: "Explorer", at: 0 },
     { id: "mechanic", name: "Mechanic", at: 5 },
     { id: "granny", name: "Granny", at: 11 },
     { id: "pilot", name: "Pilot", at: 17 },
