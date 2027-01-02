@@ -848,8 +848,8 @@ $("tabs").onclick = (e) => { const b = e.target.closest("button"); if (!b) retur
 $("cards").onclick = (e) => { const b = e.target.closest("button"); if (b) { trying[tab] = b.dataset.id; tryOn(); shelf(); } };
 $("lprev").onclick = () => step1(-1); $("lnext").onclick = () => step1(1); $("lback").onclick = () => goBack(); $("mine").onclick = () => workshop("", all);
 addEventListener("keydown", (e) => { if (mode !== "look") return; if (e.key === "ArrowLeft" || e.key === "ArrowRight") step1(e.key === "ArrowLeft" ? -1 : 1); if (e.key === "Escape") goBack(); });
-/* ---- the home page: your own truck at the canyon, the three difficulties, and Play. What moves there moves by CSS alone: the driver, the bushes, the clouds, a ball of brush and the wind ---- */
-const lying = () => W > H, homePics = (l) => { const k = lying() ? "wide" : "tall"; return ["home/back-" + k, "home/leaf0-" + k, "home/leaf1-" + k, "home/shadow", `home/${l.car}`, `home/${l.car}-paint`, "home/out-" + l.driver]; };
+/* ---- the home page: your own truck at the canyon, the three difficulties, and Play. Behind it a tidy clearing; the leaves move by CSS ---- */
+const lying = () => W > H, homePics = (l) => { const k = lying() ? "wide" : "tall"; return ["home/back-" + k, "home/sprigs", "home/shadow", `home/${l.car}`, `home/${l.car}-paint`, "home/out-" + l.driver]; };
 function home() {
   mode = "home"; picked = null; $("point").hidden = true; keep(); from = home; for (const k of SCREENS) $(k).hidden = k !== "home"; $("hmine").classList.toggle("new", isNew()); modes(); size(); stir();
 }
@@ -867,13 +867,15 @@ function lay(into, el, name, x, y, w, h, more = {}) { // one thing on the home p
   el.className = name; Object.assign(el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" }); for (const k in more) k.startsWith("--") ? el.style.setProperty(k, more[k]) : (el.style[k] = more[k]); into.append(el); return el;
 }
 const tag = (n) => document.createElement(n);
-function outdoors(kind) { // the clearing: a still, light between the trees, two layers of leaves over the top edge, motes, and a leaf that comes down now and then
-  const B = art["home/back-" + kind], v = ART.home[kind], box = $("hland"), dust = $("hdust"), w = v.w, leaf = [0, 1].map((i) => art[`home/leaf${i}-${kind}`]); if (seated.land === kind || !B || !leaf[0] || !leaf[1]) return;
-  seated.land = kind; seated.truck = ""; box.textContent = dust.textContent = ""; lay(box, cut(B, 0, 0, B.width, B.height), "", 0, 0, w, v.h);
-  for (let i = 0; i < 4; i++) { const [m, c] = canvas(40, 160), f = c.createLinearGradient(0, 0, 0, 160); f.addColorStop(0, "#fff6c8aa"); f.addColorStop(0.6, "#fff6c833"); f.addColorStop(1, "#fff6c800"); c.fillStyle = f; c.fillRect(0, 0, 40, 160); lay(box, tag("div"), "", w * (0.3 + 0.17 * i), -40, 110 + 60 * ((i * 2) % 3), v.h * (kind === "wide" ? 0.84 : 0.56), { transform: "skewX(-14deg)" }).append(Object.assign(m, { className: "ray", style: `width:100%;height:100%;left:0;top:0;animation-delay:${-i * 2.3}s` })); }
-  leaf.forEach((im, i) => lay(box, cut(im, 0, 0, im.width, im.height), "bough b" + i, (w - im.width) / 2, -8, im.width, im.height));
-  for (let i = 0; i < 26; i++) { const r = 7 + 13 * ((i * 7) % 5) / 4; lay(i % 2 ? dust : box, tag("div"), "mote", w * ((i * 0.377 + 0.05) % 1), v.h * (0.12 + (kind === "wide" ? 0.7 : 0.42) * ((i * 0.61) % 1)), r * 2, r * 2, { animationDelay: -i * 1.7 + "s", animationDuration: 7 + (i % 5) + "s" }); }
-  for (let i = 0; i < 6; i++) lay(i % 3 ? box : dust, tag("div"), "leaf", w * (0.25 + 0.14 * i), 160, 20, 15, { background: i % 2 ? "#ffb04a" : "#d8447a", animationDelay: -i * 3.1 + "s", animationDuration: 12 + i + "s" });
+function outdoors(kind) { // the clearing: a quiet still, soft light that comes and goes, clumps of leaves over the top edge that each sway on their own, plants that lean, and now and then one falling leaf
+  const B = art["home/back-" + kind], P = art["home/sprigs"], v = ART.home[kind], box = $("hland"), w = v.w, wide = kind === "wide"; if (seated.land === kind || !B || !P) return;
+  seated.land = kind; seated.truck = ""; box.textContent = ""; lay(box, cut(B, 0, 0, B.width, B.height), "", 0, 0, w, v.h); const F = P.width / 1380;
+  const sprig = (n, x, y, s, turn, flip, sec, i) => { const o = lay(box, tag("div"), "", x, y, 0, 0, { transform: `rotate(${turn}deg) scale(${flip ? -s : s},${s})` }), [m, c] = canvas(460 * F, 300 * F); c.drawImage(P, (n % 3) * 460 * F, Math.floor(n / 3) * 300 * F, 460 * F, 300 * F, 0, 0, 460 * F, 300 * F); if (n === 9) seated.mush = [o, x, y]; lay(o, m, n < 6 ? "clump" : n < 9 ? "plant" : "", -230, n < 6 ? -40 : -280, 460, 300, { animationDuration: sec + "s", animationDelay: -i * 1.7 + "s" }); };
+  for (let i = 0; i < 2; i++) lay(box, tag("div"), "beam", w * (wide ? 0.5 + 0.17 * i : 0.3 + 0.3 * i), -60, wide ? 190 : 150, v.h * (wide ? 0.76 : 0.6), { animationDelay: -i * 5 + "s" });
+  for (const [n, x, y, s, turn] of v.grow) sprig(n, x, y, s, turn, false, 5 + (x % 3), x % 7);
+  for (let i = 0; i < 2; i++) lay(box, tag("div"), "leaf", w * (0.52 + 0.3 * i), 150, 20, 15, { background: i ? "#ffb04a" : "#b93a62", animationDelay: -i * 9 + "s", animationDuration: 17 + 3 * i + "s" });
+  lay(box, tag("div"), "", 0, -20, w, wide ? 75 : 115, { background: "#b93a62" }); // no sky above the clumps, however they sway
+  for (let q = 0; q < 3; q++) { const n = (wide ? 9 : 6) - (q === 1); for (let i = 0; i <= n; i++) { const u = (i + (q % 2) / 2) / n, side = Math.abs(u * 2 - 1) ** 1.7; sprig(q + 3 * (i % 2), w * u, (wide ? 6 : 46) - q * 36 + side * (wide ? 72 : 100) + 14 * Math.sin(i * 2.4 + q), 1 + 0.16 * Math.sin(i * 1.9 + q * 2), 0, i % 3 === 1, 5.5 + ((i * 3 + q) % 5) * 0.7, i * 2 + q); } }
 }
 /* ---- the driver, outside next to the truck: pictures of a real figure, played as small scenes. A tap makes them jump ---- */
 const ACT = { idle: [0, 16, 10], wave: [16, 16, 13], show: [32, 16, 11], jump: [48, 12, 15] }, PLAY = ["idle", "wave", "idle", "idle", "show", "idle", "jump", "idle"];
@@ -905,6 +907,8 @@ function drawHome() {
   // the truck and the driver together always fit between the buttons and the edge of the window: in narrow windows they stand closer and get smaller
   const edge = lying() ? Math.max(...[...$("home").querySelectorAll("#hgo .btn, #modes .btn")].map((e) => e.getBoundingClientRect().right)) + 8 : 6, room = (r.width - 8 - edge) / s, full = v.right - v.left, near = Math.max(0, Math.min(v.close, full - room)), f = Math.min(1, room / (full - near)), from = (edge - X) / s;
   $("htruck").style.transform = f < 1 || near ? `translate(${(f < 1 ? from : Math.min(v.left, (r.width - 8 - X) / s - v.right + near)) - (v.left + near) * f}px,${v.foot * (1 - f)}px) scale(${f})` : ""; if (actor.g) actor.g.style.marginLeft = near + "px";
+  // the mushrooms stand at the bottom right in front of the truck, in every window, never half outside
+  if (seated.mush && seated.land === kind) { const [o, x, y] = seated.mush; o.style.left = Math.min(x, (r.width - X) / s - 62) + "px"; o.style.top = y + 60 + "px"; }
   Object.assign(m.style, { width: v.w + "px", height: v.h + "px", transform: `translate(${X}px,${Y}px) scale(${s})` }); if (!actor.raf && !calm.matches) { actor.was = performance.now(); actor.raf = requestAnimationFrame(perform); }
 }
 let dozing = 0; for (const n of ["pointerdown", "pointermove", "keydown"]) addEventListener(n, stir, { passive: true });

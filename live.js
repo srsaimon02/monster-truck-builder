@@ -48,9 +48,24 @@ window.Live = ({ art, canvas, disc, mix, INK }) => {
     if (id === "volcano") for (let i = 0; i < 30; i++) { const p = wrap(t * (0.07 + 0.06 * rnd(i)) + rnd(i + 20), 1), x = wrap(rnd(i + 40) * (W + 40) - mx * 0.2 + 26 * Math.sin(p * 9 + i), W + 40) - 20, r = (1.2 + 2 * rnd(i + 60)) * Math.min(1, (1 - p) * 4) * (0.8 + 0.2 * Math.sin(t * 9 + i)); if (r > 0.3) disc(g, x, H * (0.86 - 0.8 * p), r, i % 3 ? "#ffb52e" : "#ff6f1c"); }
     const F = LEAF[id]; if (F) for (let i = 0; i < F[2]; i++) { const v = 26 + 30 * rnd(i), q = wrap(rnd(i + 30) + t * (0.035 + 0.02 * rnd(i + 2)), 1), x = wrap(rnd(i + 7) * (W + 80) + (id === "wind" ? t * v * 1.8 : 46 * Math.sin(t * 0.8 + i)) - mx * 0.3, W + 80) - 40, y = H * (0.08 + 0.72 * q) + 10 * Math.sin(t * 1.3 + i * 2); g.save(); g.translate(x, y); g.rotate(t * (0.8 + rnd(i)) + i); g.globalAlpha = Math.min(1, q * 8, (1 - q) * 6); g.fillStyle = F[i % 2]; g.beginPath(); g.moveTo(-7 * k, 0); g.quadraticCurveTo(0, -5 * k, 7 * k, 0); g.quadraticCurveTo(0, 5 * k, -7 * k, 0); g.fill(); g.restore(); }
   }
-  function over(g, id, W, H, k, mx, t) { // leaves or rock hanging in from the top edge, swaying a little
-    const im = art[id + "/top"]; if (!im) return; const s = (1640 / 2048) * k * 0.86, w = im.width, h = ART.top[id], ww = 2048 * s, hh = h * s, hard = { rocks: 1, gap: 1, tunnel: 1, ice: 1, volcano: 1 }[id], x0 = -wrap(mx * 0.34, ww), N = hard ? 1 : 8;
-    for (let x = x0; x < W; x += ww) for (let i = 0; i < N; i++) { const a = hard ? 0 : 0.03 * Math.sin(t * 1.1 + i * 1.3), b = ww / N, X = x + i * b; if (X > W + 30 || X + b < -30) continue; g.save(); if (a) { g.transform(1, 0, a, 1, 0, 0); } g.drawImage(im, (i * w) / N, 0, w / N, im.height, X, -4 * k, b + 0.8, hh); g.restore(); }
+  /* what hangs in from the top edge. Rock and ice stand still. Leaves are loose bunches, each on its own stalk and in its own time: they lie well over
+     one another, three deep with the dark ones behind, so there is never a gap between them. A light breeze runs through all of them from the left */
+  const crowns = {};
+  function crown(id) { // where every bunch hangs, in a stretch of 2048 that repeats
+    if (crowns[id]) return crowns[id]; const beach = id === "beach", vines = ART.top[id].at.length > 11, out = [];
+    for (let q = 0; q < 3; q++) { const n = beach ? [9, 8, 7][q] : 17; for (let i = 0; i < n; i++) { const r = rnd(i + q * 40 + 3), x = ((i + 0.5 * r) / n) * 2048, deep = beach ? 0 : [34, 0, -38][q] + 34 * Math.sin((x / 2048) * TAU * 2 + q * 1.9) + 22 * Math.sin((x / 2048) * TAU * 5 + q) + 20 * r; out.push({ q, n: beach ? q * 2 + (i % 2) : q * 3 + ((i * 2 + q) % 3), x, y: deep - (beach ? 14 : 62), s: 0.9 + 0.22 * rnd(i + q * 30 + 50), flip: rnd(i + q * 17) > 0.5, soft: beach ? 0.045 : 0.05, w: 0.9 + 0.7 * rnd(i + q * 50), p: rnd(i + q * 70 + 9) * TAU }); }
+      if (!beach && q === 0) for (let i = 0; i < 4; i++) out.push({ q, n: 9 + (i % 2), x: (i + 0.15 + 0.35 * rnd(i + 80)) * 512, y: 52 + 30 * rnd(i + 81), s: 0.85 + 0.3 * rnd(i + 82), flip: i === 2, soft: 0.045, w: 0.8 + 0.4 * rnd(i + 83), p: i * 2.1 });
+      if (vines && q === 1) for (let i = 0; i < 7; i++) out.push({ q, n: 11 + (i % 2), x: (i + 0.2 + 0.6 * rnd(i + 90)) * 292, y: 24, s: 0.8 + 0.3 * rnd(i + 91), flip: i % 3 === 0, soft: 0.09, w: 0.75 + 0.35 * rnd(i + 92), p: i * 1.7 }); }
+    return (crowns[id] = out);
+  }
+  function over(g, id, W, H, k, mx, t) {
+    const im = art[id + "/top"], T = ART.top[id]; if (!im) return; const s = (1640 / 2048) * k * 0.86, ww = 2048 * s;
+    if (!T.at) { for (let x = -wrap(mx * 0.34, ww); x < W; x += ww) g.drawImage(im, x, -4 * k, ww, T * s); return; }
+    const f = im.width / 2048; // phones keep smaller copies of the pictures
+    for (const o of crown(id)) {
+      const [sx, sy, w, h, ox, oy] = T.at[o.n], z = s * o.s, X0 = wrap(o.x * s - mx * (0.3 + 0.04 * o.q) + w * z, ww) - w * z, a = o.soft * (Math.sin(t * o.w + o.p) + 0.7 * Math.sin(t * 0.55 - (o.x / 2048) * TAU) + 0.25 * Math.sin(t * 3.1 * o.w + o.p * 3));
+      for (let X = X0; X < W + w * z; X += ww) { g.save(); g.translate(X, o.y * s); g.rotate(a); if (o.flip) g.scale(-1, 1); g.drawImage(im, sx * f, sy * f, w * f, h * f, -ox * z, -oy * z, w * z, h * z); g.restore(); }
+    }
   }
   function plants(g, L, px, py, S, cx, half, t, gust) { // along the road: each leans a little in the wind
     const P = ART.plants[L.world], im = art[L.world + "/plants"], f = im ? im.width / (P[P.length - 1][0] + P[P.length - 1][1] + 4) : 1; if (!im) return;
